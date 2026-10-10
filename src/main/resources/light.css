@@ -132,6 +132,10 @@
 .options-pane > .title:hover { -fx-background-color: #e6f0fa; }
 .options-pane > .title > .text { -fx-fill: #0d5288; }
 .options-pane > .title > .arrow-button > .arrow { -fx-background-color: #125c93; }
+.disclosure { -fx-text-fill: #0d5288; }
+.disclosure:hover { -fx-background-color: #e4e9f0; }
+.disclosure:focused { -fx-border-color: #125c93; }
+.disclosure-arrow { -fx-fill: #125c93; }
 
 /* --- Shell de 3 painéis: tema claro (style.css é a base) --- */
 .nav-rail { -fx-background-color: #eef1f5; -fx-border-color: transparent #dfe4ec transparent transparent; }
@@ -150,26 +154,46 @@
 
 .list-column { -fx-border-color: transparent #dfe4ec transparent transparent; }
 .credential-list .list-cell:filled:hover { -fx-background-color: #eef2f7; }
-.credential-list .list-cell:filled:selected { -fx-background-color: #dcebf8; -fx-border-color: #125c93 transparent transparent transparent; }
+.credential-list .list-cell:filled:selected { -fx-background-color: #e8f1fa; -fx-border-color: transparent transparent transparent #125c93; }
+.credential-list .list-cell:filled:selected:focused { -fx-background-color: #dcebf8; }
+/* O selo tem fundo colorido próprio (paleta do Monogram): letra branca nos dois temas. */
+.monogram, .detail-monogram { -fx-text-fill: #ffffff; }
 .cell-name { -fx-text-fill: #0f1828; }
 .cell-account { -fx-text-fill: #5a6577; }
 
 .detail-area { -fx-background-color: #f4f6f9; }
 .detail-title { -fx-text-fill: #0b1526; }
 .detail-kind { -fx-text-fill: #4a5568; }
-.detail-more { -fx-background-color: transparent; -fx-border-color: #c3ccd9; -fx-text-fill: #0f1828; }
+.detail-more { -fx-background-color: transparent; -fx-border-color: transparent; }
+.detail-more:hover, .detail-more:showing { -fx-background-color: #e4e9f0; }
+.detail-more:focused { -fx-border-color: #125c93; }
+.button-secondary { -fx-background-color: #ffffff; -fx-border-color: #c3ccd9; -fx-text-fill: #1f2a3a; }
+.button-secondary:hover { -fx-background-color: #eef2f7; -fx-text-fill: #0f1828; }
+.button-secondary:focused { -fx-border-color: #125c93; }
+.button-outline:focused, .button-eye:focused { -fx-border-color: #0b3f66; }
+.app-icon, .app-icon-dots { -fx-stroke: #3a4657; }
+.icon-button:hover .app-icon, .detail-more:hover .app-icon-dots { -fx-stroke: #0f1828; }
+.icon-button:disabled .app-icon { -fx-stroke: #a4afbf; }
 .detail-card { -fx-background-color: #ffffff; -fx-border-color: #dfe4ec; }
 .detail-field-label { -fx-text-fill: #4a5568; }
 .detail-value { -fx-text-fill: #0f1828; }
 .detail-value-mono { -fx-text-fill: #0f1828; }
 .detail-notes { -fx-text-fill: #0f1828; }
-.detail-leak { -fx-text-fill: #4a5568; }
+.detail-value-placeholder { -fx-text-fill: #6a7482; }
+.leak-headline { -fx-text-fill: #2a3647; }
+.leak-detail { -fx-text-fill: #4a5568; }
+.leak-banner-pwned { -fx-background-color: #fff6ee; -fx-border-color: #f0c9a6; }
+.leak-banner-pwned .leak-headline { -fx-text-fill: #8a3a0a; }
+.leak-banner-pwned .leak-detail { -fx-text-fill: #5c4433; }
+.leak-banner-pwned .app-icon { -fx-stroke: #b5480f; }
+.leak-banner-clean .app-icon { -fx-stroke: #10682f; }
+.leak-banner-failed .app-icon { -fx-stroke: #8a6100; }
+.leak-banner-unchecked .app-icon { -fx-stroke: #6a7482; }
 
 .field-label { -fx-text-fill: #2a3647; }
-.icon-button { -fx-background-color: transparent; -fx-border-color: #c3ccd9; -fx-text-fill: #0f1828; }
-.icon-button:hover { -fx-background-color: #e6f0fa; -fx-border-color: #125c93; }
-
-.detail-leak-pwned { -fx-text-fill: #b5480f; }
+.icon-button { -fx-background-color: transparent; -fx-border-color: transparent; -fx-text-fill: #0f1828; }
+.icon-button:hover { -fx-background-color: #e4e9f0; }
+.icon-button:focused { -fx-border-color: #125c93; }
 
 .field-help { -fx-text-fill: #4a5568; }
 .security-result { -fx-text-fill: #0f1828; }
@@ -177,3 +201,41 @@
 
 /* Separadores dentro do cartão de detalhes: quase invisíveis, só um respiro. */
 .detail-card .separator .line { -fx-border-color: #edf0f4 transparent transparent transparent; }
+
+.notice-banner { -fx-background-color: #fff4e5; -fx-border-color: #f0d2a8 transparent transparent transparent; }
+.notice-text { -fx-text-fill: #8a4a0c; }
+.changepw-warning { -fx-text-fill: #8a4a0c; }
+
+/* --- Página Segurança (base em style.css) --- */
+.security-tabs > .tab-header-area > .tab-header-background { -fx-border-color: transparent transparent #dfe4ec transparent; }
+.security-tabs > .tab-header-area > .headers-region > .tab:selected { -fx-border-color: transparent transparent #125c93 transparent; }
+.security-tabs > .tab-header-area > .headers-region > .tab .tab-label { -fx-text-fill: #5a6577; }
+.security-tabs > .tab-header-area > .headers-region > .tab:hover .tab-label { -fx-text-fill: #0f1828; }
+.security-tabs > .tab-header-area > .headers-region > .tab:selected .tab-label { -fx-text-fill: #0b1526; }
+.security-tabs:focused > .tab-header-area > .headers-region > .tab:selected .focus-indicator { -fx-border-color: #125c93; }
+.tab-warning { -fx-text-fill: #b5480f; }
+.security-card-title { -fx-text-fill: #0b1526; }
+.security-state { -fx-text-fill: #0f1828; }
+.security-state-ok { -fx-text-fill: #10682f; }
+.security-state-pwned { -fx-text-fill: #b5480f; }
+.security-next { -fx-text-fill: #2a3647; }
+.security-autosave { -fx-text-fill: #5a6577; }
+.recovery-off { -fx-text-fill: #b5480f; }
+.affected-row { -fx-background-color: transparent; -fx-text-fill: #0f1828; }
+.affected-row:hover { -fx-background-color: #eef2f7; }
+.affected-row:focused { -fx-background-color: #dcebf8; }
+.button-danger-outline { -fx-background-color: transparent; -fx-border-color: #c81e1e; -fx-text-fill: #b91c1c; }
+.button-danger-outline:hover { -fx-background-color: #fdecec; }
+
+/* --- Página "Backups" (style.css é a base) --- */
+.backup-card-main { -fx-background-color: #ffffff; -fx-border-color: #cfd8e4; }
+.backup-card-title { -fx-text-fill: #0b1526; }
+.backup-card-title-secondary { -fx-text-fill: #0f1828; }
+.backup-status { -fx-text-fill: #2a3647; }
+.backup-desc { -fx-text-fill: #4a5568; }
+.backup-dot-none, .backup-dot-unknown { -fx-fill: #8592a6; }
+.backup-dot-changed { -fx-fill: #c27803; }
+.backup-dot-up_to_date { -fx-fill: #10682f; }
+.backup-rule { -fx-background-color: #e3e8ef; }
+.app-icon-large { -fx-stroke: #4a5a72; }
+.backup-section-label { -fx-text-fill: #4a5568; }

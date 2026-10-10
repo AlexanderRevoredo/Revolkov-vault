@@ -37,8 +37,6 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
-import javafx.scene.paint.Color;
-import javafx.scene.shape.SVGPath;
 import javafx.scene.text.Font;
 import javafx.scene.text.FontWeight;
 import javafx.stage.FileChooser;
@@ -46,20 +44,30 @@ import javafx.stage.Stage;
 import javafx.util.Duration;
 import com.revolkov.vault.model.PasswordEntry;
 import com.revolkov.vault.service.AppLog;
-import com.revolkov.vault.service.BrandIcons;
+import com.revolkov.vault.service.BackupPolicy;
+import com.revolkov.vault.service.BackupRecord;
+import com.revolkov.vault.service.Monogram;
+import com.revolkov.vault.service.SiteUrl;
+import com.revolkov.vault.ui.AppIcons;
+import com.revolkov.vault.service.ClipboardGuard;
 import com.revolkov.vault.service.CsvParser;
+import com.revolkov.vault.service.LeakCheckSession;
+import com.revolkov.vault.service.LeakCheckSummary;
 import com.revolkov.vault.service.MasterPasswordService;
+import com.revolkov.vault.service.MasterPasswordPolicy;
 import com.revolkov.vault.service.PasswordGenerator;
 import com.revolkov.vault.service.PasswordStorage;
 import com.revolkov.vault.service.PasswordStrengthEvaluator;
 import com.revolkov.vault.service.PwnedPasswordsClient;
 import com.revolkov.vault.service.RecoveryPhrase;
+import com.revolkov.vault.service.RecoveryPhraseQuiz;
 import com.revolkov.vault.service.TrialGate;
 import com.revolkov.vault.service.UnlockThrottle;
 import com.revolkov.vault.service.UserPreferences;
 import com.revolkov.vault.service.VaultCrypto;
 import com.revolkov.vault.service.VaultImporter;
 import com.revolkov.vault.service.VaultImporter.Field;
+import com.revolkov.vault.service.VaultLock;
 import com.revolkov.vault.service.VaultReset;
 import javafx.util.StringConverter;
 
@@ -126,6 +134,8 @@ public class MainApp extends Application {
     // "escutar" mudanças nela (adicionar/remover) e se atualiza sozinha na tela,
     // sem precisarmos chamar table.refresh() toda vez que a lista muda.
     private final ObservableList<PasswordEntry> entries = FXCollections.observableArrayList();
+    /** Trava de instância única (ver acquireInstanceLock). Fica viva até o processo terminar. */
+    private static VaultLock instanceLock;
 
     // Guarda quais credenciais o usuário já revelou (clicou em "Ver senha" e
     // digitou a senha mestre certa) durante essa sessão do app, para que a
@@ -139,6 +149,11 @@ public class MainApp extends Application {
     // Resultado da verificação de vazamentos por credencial, só nesta sessão:
     // ausente = não verificada; 0 = limpa; >0 = quantas vezes apareceu.
     private final Map<PasswordEntry, Long> leakCounts = new IdentityHashMap<>();
+    // Quando os números acima foram obtidos (0 = nenhuma consulta nesta sessão)
+    // e se a última tentativa desta sessão falhou (sem internet, API fora...).
+    // Servem só para a faixa de vazamento do painel de detalhes.
+    private long leakCheckedAtThisSession;
+    private boolean leakLastAttemptFailed;
 
     // Auto-lock por inatividade (ver armIdleLock / autoLock).
     private javafx.animation.Timeline idleTick;
@@ -149,11 +164,14 @@ public class MainApp extends Application {
     private boolean idleFiltersInstalled;
     private Label autoLockLabel;
 
-    // Último resultado da verificação de vazamentos, para reexibir na página
-    // "Segurança" mesmo depois de navegar para fora e voltar.
-    private Label securityResult;
-    private String lastLeakResult = "";
-    private boolean lastLeakResultPwned;
+    // Página "Segurança": o card de resultado (refeito por
+    // refreshSecurityResult), a aba aberta por último e o modo de verificação
+    // (nunca/manual/semanal/mensal) como propriedade, para o botão
+    // "Verificar senhas" e o card reagirem quando o modo muda.
+    private VBox securityResultBox;
+    private int securityTabIndex;
+    private final javafx.beans.property.StringProperty leakCheckMode =
+            new javafx.beans.property.SimpleStringProperty(UserPreferences.loadLeakCheckMode());
 
     // FilteredList "envolve" a lista `entries` e deixa esconder itens que não
     // batem com o texto digitado na busca, sem apagar nada da lista original.
@@ -176,6 +194,13 @@ public class MainApp extends Application {
     private CheckBox numberCheck;
     private CheckBox symbolCheck;
     private Spinner<Integer> lengthSpinner;
+    // Opções do gerador que não fazem parte da credencial (o formato do cofre
+    // não muda): ficam em UserPreferences, valendo para todas.
+    private CheckBox excludeAmbiguousCheck;
+    private CheckBox passphraseCheck;
+    private Spinner<Integer> wordsSpinner;
+    /** Mostra/esconde tamanho x palavras no formulário montado por último (os controles são reaproveitados). */
+    private Runnable generatorModeApplier = () -> { };
     private TextField searchField;
     private ListView<PasswordEntry> credentialList;
     private Label statusLabel;
@@ -211,10 +236,23 @@ public class MainApp extends Application {
     // da senha mestre já abre no tema certo.
     private boolean darkMode = UserPreferences.loadDarkMode();
     private Stage primaryStage;
-    // Timer de 5 minutos que limpa a senha copiada da área de transferência.
-    // É um campo (não uma variável local) para que copiar uma senha NOVA
-    // cancele o timer da senha ANTERIOR, em vez de deixar vários rodando.
+    // Timer (prazo em Configurações, padrão 1 min) que limpa a senha copiada
+    // da área de transferência. É um campo (não uma variável local) para que
+    // copiar uma senha NOVA cancele o timer da senha ANTERIOR, em vez de
+    // deixar vários rodando.
     private PauseTransition clipboardClearTimer;
+    // Qual senha o app copiou — limpar (no prazo, ao bloquear, ao sair) só
+    // acontece se a área de transferência ainda tiver exatamente ela.
+    private final ClipboardGuard clipboardGuard = new ClipboardGuard();
+    // Uma verificação de vazamentos por vez; resultado de antes de um
+    // bloqueio é descartado. leakCheckRunning espelha o estado para a tela
+    // (desabilita "Verificar agora").
+    private final LeakCheckSession leakCheckSession = new LeakCheckSession();
+    private final javafx.beans.property.BooleanProperty leakCheckRunning =
+            new javafx.beans.property.SimpleBooleanProperty(false);
+    // Aviso de senhas duplicadas da abertura: fica até ser dispensado.
+    private HBox noticeBanner;
+    private String noticeText;
     // Timer curto que apaga a mensagem da barra de status. Sem ele, um aviso
     // pontual ("Preferências carregadas...", "Senha gerada.") fica pendurado no
     // rodapé em páginas sem relação nenhuma com aquele evento.
@@ -247,6 +285,14 @@ public class MainApp extends Application {
             return;
         }
 
+        // Instância única: duas janelas gravando o mesmo cofre, cada uma com
+        // a sua lista em memória, apagariam o trabalho uma da outra em
+        // silêncio. A segunda instância avisa e encerra (ver VaultLock).
+        if (!acquireInstanceLock()) {
+            Platform.exit();
+            return;
+        }
+
         // Antes de mostrar qualquer coisa, o cofre precisa ser criado (na
         // primeira execução) ou desbloqueado com a senha mestre. Se o usuário
         // fechar essa etapa, encerramos o app: sem a chave derivada da senha,
@@ -267,12 +313,23 @@ public class MainApp extends Application {
         // Os dois avisos abaixo são propositalmente DIFERENTES em intensidade:
         // o lembrete de backup vira um Alert modal (30 dias sem backup é um
         // risco real de perda permanente, merece exigir um clique), enquanto
-        // o resumo de senhas duplicadas só aparece na barra de status (é uma
-        // sugestão de higiene, não um risco iminente — um popup a cada
-        // abertura do app enquanto o usuário não resolver seria irritante).
+        // o resumo de senhas duplicadas é uma faixa NÃO modal que fica até ser
+        // dispensada (é uma sugestão de higiene, não um risco iminente — um
+        // popup a cada abertura do app enquanto o usuário não resolver seria
+        // irritante, e sumir em 8 s fazia o aviso passar despercebido).
         checkBackupReminder();
         checkDuplicatePasswordsOnStartup();
         maybeRunScheduledLeakCheck();
+    }
+
+    /**
+     * Chamado pelo JavaFX ao encerrar (X, Platform.exit depois de cancelar o
+     * desbloqueio, etc.). O temporizador da área de transferência morre com
+     * o processo, então a senha copiada é apagada aqui — se ainda for ela.
+     */
+    @Override
+    public void stop() {
+        clearClipboardIfOurs();
     }
 
     /**
@@ -290,7 +347,11 @@ public class MainApp extends Application {
         if (intervalDays == 0 || entries.isEmpty()) {
             return;
         }
-        long last = UserPreferences.loadLastLeakCheckAt();
+        // O instante vem do resumo gravado no cofre; o "leakcheck.lastAt" do
+        // settings.properties só vale para quem verificou antes de existir o
+        // resumo (não é mais gravado).
+        long last = storage.leakCheckSummary().map(LeakCheckSummary::checkedAt)
+                .orElseGet(UserPreferences::loadLastLeakCheckAt);
         long daysSince = last == 0
                 ? Long.MAX_VALUE
                 : java.time.Duration.ofMillis(System.currentTimeMillis() - last).toDays();
@@ -300,14 +361,16 @@ public class MainApp extends Application {
     }
 
     /**
-     * Lembrete de backup: se existe alguma credencial nova desde o último
-     * backup e já se passaram 30 dias sem um backup novo, avisa uma vez por
+     * Lembrete de backup: se existe alguma alteração que o último backup não
+     * tem e já se passaram 30 dias sem um backup novo, avisa uma vez por
      * abertura do app.
      *
-     * IMPORTANTE (escopo desta verificação): o gatilho é "uma credencial NOVA
-     * foi adicionada" (ver onSave() e UserPreferences.markBackupPendingIfNeeded),
-     * não qualquer alteração — editar ou excluir uma credencial existente não
-     * reinicia essa contagem.
+     * IMPORTANTE (escopo desta verificação): o gatilho é "existe uma senha
+     * que o backup não tem" — credencial NOVA, troca da SENHA de uma
+     * credencial existente ou IMPORTAÇÃO que adicionou algo (regra em
+     * BackupPolicy; marcado em onSave() e onImport() via
+     * UserPreferences.markBackupPendingIfNeeded). Mudar só nome/conta/URL/
+     * notas ou excluir uma credencial não marca pendência.
      */
     private void checkBackupReminder() {
         long pendingSince = UserPreferences.loadBackupPendingSince();
@@ -342,8 +405,9 @@ public class MainApp extends Application {
 
     /**
      * Varredura geral, feita uma vez na abertura do app: se QUALQUER senha
-     * estiver repetida entre contas diferentes, mostra um resumo discreto na
-     * barra de status (não bloqueia nada, é só um alerta amigável).
+     * estiver repetida entre contas diferentes, mostra uma faixa de aviso
+     * acima da barra de status. Não é modal e não some sozinha: fica até o
+     * usuário clicar em "Dispensar" (ou até o cofre ser bloqueado).
      */
     private void checkDuplicatePasswordsOnStartup() {
         Map<String, List<PasswordEntry>> grupos = findDuplicatePasswordGroups();
@@ -351,7 +415,34 @@ public class MainApp extends Application {
             return;
         }
         int totalContas = grupos.values().stream().mapToInt(List::size).sum();
-        setStatus(tr("status.duplicates.found", totalContas), false);
+        showNotice(tr("status.duplicates.found", totalContas));
+    }
+
+    /** Mostra (ou troca o texto de) a faixa de aviso dispensável. */
+    private void showNotice(String text) {
+        noticeText = text;
+        if (noticeBanner == null) {
+            return;
+        }
+        ((Label) noticeBanner.getChildren().get(0)).setText(text == null ? "" : text);
+        boolean on = text != null;
+        noticeBanner.setVisible(on);
+        noticeBanner.setManaged(on);
+    }
+
+    private HBox buildNoticeBanner() {
+        Label text = new Label();
+        text.setWrapText(true);
+        text.getStyleClass().add("notice-text");
+        HBox.setHgrow(text, Priority.ALWAYS);
+        text.setMaxWidth(Double.MAX_VALUE);
+        Button dismiss = new Button(tr("notice.dismiss"));
+        dismiss.getStyleClass().add("button-ghost");
+        dismiss.setOnAction(e -> showNotice(null));
+        HBox banner = new HBox(10, text, dismiss);
+        banner.getStyleClass().add("notice-banner");
+        banner.setAlignment(Pos.CENTER_LEFT);
+        return banner;
     }
 
     /**
@@ -412,7 +503,9 @@ public class MainApp extends Application {
         BorderPane shell = new BorderPane();
         shell.setLeft(buildNavRail());
         shell.setCenter(pageHost);
-        shell.setBottom(statusBar);
+        noticeBanner = buildNoticeBanner();
+        shell.setBottom(new VBox(noticeBanner, statusBar));
+        showNotice(noticeText); // troca de idioma reconstrói o shell: mantém o aviso
 
         scene = new Scene(shell, width, height);
         applyTheme(scene);
@@ -435,6 +528,13 @@ public class MainApp extends Application {
         primaryStage.setMinWidth(900);
         primaryStage.setMinHeight(600);
         loadIcon(primaryStage);
+        // Fechar pelo X com o formulário alterado: mesma pergunta de trocar de
+        // credencial (salvar / descartar / cancelar). Cancelar mantém a janela.
+        primaryStage.setOnCloseRequest(e -> {
+            if (!confirmLeaveForm(tr("form.close.body"))) {
+                e.consume();
+            }
+        });
         primaryStage.show();
 
         idleFiltersInstalled = false; // scene nova
@@ -600,7 +700,7 @@ public class MainApp extends Application {
                 pageHost.setCenter(buildVaultView());
             }
             case "security" -> pageOf(tr("nav.security"), "", buildSecurityPage());
-            case "backup" -> pageOf(tr("nav.backup"), "", buildBackupPage());
+            case "backup" -> pageOf(tr("nav.backup"), tr("backup.page.subtitle"), buildBackupPage());
             case "settings" -> pageOf(tr("nav.settings"), "", buildSettingsPage());
             case "help" -> pageOf(tr("nav.help"), "", buildHelpPage());
             default -> { }
@@ -615,7 +715,14 @@ public class MainApp extends Application {
     private void pageOf(String title, String subtitle, Region body) {
         pageTitle.setText(title);
         pageSubtitle.setText(subtitle);
-        ScrollPane sp = new ScrollPane(body);
+        // A página tem largura máxima (CSS -fx-max-width). Direto na ScrollPane,
+        // a altura era calculada para a largura TOTAL da janela, mas o conteúdo
+        // ocupava só a máxima: texto que quebra em mais linhas ficava sem altura
+        // e era espremido (o "Como sua privacidade é protegida" sumia). O HBox
+        // calcula a altura já com a largura que a página realmente vai ter.
+        HBox holder = new HBox(body);
+        HBox.setHgrow(body, Priority.ALWAYS);
+        ScrollPane sp = new ScrollPane(holder);
         sp.setFitToWidth(true);
         sp.getStyleClass().add("page-scroll");
         pageHost.setCenter(sp);
@@ -705,6 +812,11 @@ public class MainApp extends Application {
         detailArea = new StackPane();
         detailArea.getStyleClass().add("detail-area");
         HBox.setHgrow(detailArea, Priority.ALWAYS);
+        // Largura "preferida" zero: o painel de detalhes só fica com o que
+        // SOBRA depois da lista. Sem isto, um texto longo nos detalhes (faixa
+        // de vazamento, notas) pedia mais espaço e espremia a lista.
+        detailArea.setPrefWidth(0);
+        detailArea.setMinWidth(0);
         renderDetail(null);
 
         vaultView = new HBox();
@@ -751,18 +863,31 @@ public class MainApp extends Application {
                     setText(null);
                     return;
                 }
-                Region mono = avatarNode(e, "monogram", 34);
+                Region mono = avatarNode(e, "monogram");
                 Label name = new Label(e.getService());
                 name.getStyleClass().add("cell-name");
+                tooltipWhenTruncated(name);
                 VBox texts = new VBox(1, name);
                 if (showAccountInList) {
                     Label acc = new Label(e.getAccount());
                     acc.getStyleClass().add("cell-account");
+                    tooltipWhenTruncated(acc);
                     texts.getChildren().add(acc);
                 }
                 texts.setAlignment(Pos.CENTER_LEFT);
+                // Sem isto o texto empurra a célula para além da lista (barra de
+                // rolagem horizontal) em vez de ser cortado com "...".
+                texts.setMinWidth(0);
+                HBox.setHgrow(texts, Priority.ALWAYS);
                 HBox row = new HBox(10, mono, texts);
                 row.setAlignment(Pos.CENTER_LEFT);
+                row.setMinWidth(0);
+                // Largura da célula menos o recuo (padding 10+10 e o marcador
+                // lateral de 3px da seleção): o nome é cortado dentro disso.
+                row.prefWidthProperty().bind(widthProperty().subtract(24));
+                row.maxWidthProperty().bind(widthProperty().subtract(24));
+                setAccessibleText(showAccountInList && !e.getAccount().isBlank()
+                        ? e.getService() + ", " + e.getAccount() : e.getService());
                 setGraphic(row);
                 setText(null);
             }
@@ -804,47 +929,71 @@ public class MainApp extends Application {
 
     /** Painel direito no modo LEITURA (conta / senha / site / notas + ações). */
     private Region buildReadDetail(PasswordEntry e) {
-        Region mono = avatarNode(e, "detail-monogram", 48);
+        Region mono = avatarNode(e, "detail-monogram");
         Label title = new Label(e.getService());
         title.getStyleClass().add("detail-title");
+        tooltipWhenTruncated(title);
         Label kind = new Label(tr("detail.kind"));
         kind.getStyleClass().add("detail-kind");
-        Region hsp = new Region();
-        HBox.setHgrow(hsp, Priority.ALWAYS);
+        VBox titles = new VBox(2, title, kind);
+        titles.setMinWidth(0);
+        HBox.setHgrow(titles, Priority.ALWAYS);
+        // Hierarquia: "Nova credencial" (barra da página) é o único botão
+        // preenchido; "Editar" é secundário neutro; "Mais ações" é só ícone.
         Button editBtn = new Button(tr("edit.short"));
-        editBtn.getStyleClass().add("button-outline");
+        editBtn.getStyleClass().add("button-secondary");
+        editBtn.setMinWidth(Region.USE_PREF_SIZE);
         editBtn.setOnAction(a -> onEdit());
-        MenuButton more = new MenuButton(tr("detail.more"));
+        MenuButton more = new MenuButton();
+        more.setGraphic(AppIcons.icon(AppIcons.MORE, 18, "app-icon-dots"));
         more.getStyleClass().add("detail-more");
+        more.setTooltip(new Tooltip(tr("detail.more")));
+        more.setAccessibleText(tr("detail.more"));
+        more.setMinWidth(Region.USE_PREF_SIZE);
         MenuItem miDup = new MenuItem(tr("detail.duplicate"));
         miDup.setOnAction(a -> duplicateSelected());
         MenuItem miDel = new MenuItem(tr("delete.short"));
         miDel.setOnAction(a -> onDelete());
         more.getItems().addAll(miDup, miDel);
-        HBox head = new HBox(12, mono, new VBox(2, title, kind), hsp, editBtn, more);
+        HBox head = new HBox(12, mono, titles, editBtn, more);
         head.setAlignment(Pos.CENTER_LEFT);
 
         boolean revealed = revealedEntries.contains(e);
         Label pwVal = new Label(revealed ? e.getPassword() : MASKED_PASSWORD);
         pwVal.getStyleClass().add(revealed ? "detail-value-mono" : "detail-value");
-        Button eye = new Button(tr(revealed ? "hide" : "reveal"));
-        eye.getStyleClass().add("button-outline");
-        eye.setOnAction(a -> onReveal());
+        if (revealed) {
+            tooltipWhenTruncated(pwVal);
+        }
+        // Mostrar/ocultar: o ícone, a dica e o nome acessível acompanham o estado.
+        Button eye = iconButton(revealed ? AppIcons.EYE_OFF : AppIcons.EYE,
+                tr(revealed ? "hide" : "reveal"), this::onReveal);
         Button copyPw = new Button(tr("detail.copy.password"));
         copyPw.getStyleClass().add("button-outline");
+        copyPw.setMinWidth(Region.USE_PREF_SIZE);
         copyPw.setOnAction(a -> onCopy(e));
 
-        Button copyAcc = new Button(tr("copy.login"));
-        copyAcc.getStyleClass().add("button-outline");
-        copyAcc.setOnAction(a -> copyToClipboard(e.getAccount(), tr("status.login.copied"), false));
+        Button copyAcc = iconButton(AppIcons.COPY, tr("detail.copy.account"),
+                () -> copyToClipboard(e.getAccount(), tr("status.login.copied"), false));
+        copyAcc.setDisable(e.getAccount().isBlank());
+
+        // "Abrir site" só existe quando o endereço é um http(s) de verdade.
+        Optional<java.net.URI> site = SiteUrl.browsable(e.getUrl());
+        Button openSite = site.map(uri -> {
+            Button b = new Button(tr("detail.open.site"));
+            b.getStyleClass().add("button-secondary");
+            b.setMinWidth(Region.USE_PREF_SIZE);
+            b.setOnAction(a -> openExternal(uri));
+            return b;
+        }).orElse(null);
+        Region siteValue = detailValue(e.getUrl().isBlank() ? tr("detail.not.informed") : e.getUrl(),
+                e.getUrl().isBlank());
 
         VBox card = new VBox(
-                detailRow(tr("account"), e.getAccount(), copyAcc),
+                detailRowNode(tr("account"), detailValue(e.getAccount(), false), copyAcc),
                 new Separator(),
                 detailRowNode(tr("password"), pwVal, eye, copyPw),
                 new Separator(),
-                detailRow(tr("url"), e.getUrl().isBlank() ? "—" : e.getUrl(),
-                        e.getUrl().isBlank() ? null : outlineButton(tr("open"), () -> openExternal(e.getUrl()))));
+                detailRowNode(tr("url"), siteValue, openSite));
         card.getStyleClass().add("detail-card");
 
         VBox body = new VBox(16, head, card);
@@ -858,12 +1007,7 @@ public class MainApp extends Application {
             notesCard.getStyleClass().add("detail-card");
             body.getChildren().add(notesCard);
         }
-        Long leakCount = leakCounts.get(e);
-        Label leak = new Label("🛡  " + (leakCount == null
-                ? tr("detail.leak.none")
-                : leakCount == 0 ? tr("detail.leak.clean") : tr("detail.leak.pwned", leakCount)));
-        leak.getStyleClass().add(leakCount != null && leakCount > 0 ? "detail-leak-pwned" : "detail-leak");
-        body.getChildren().add(leak);
+        body.getChildren().add(leakBanner(e));
         body.getStyleClass().add("detail-body");
 
         ScrollPane sp = new ScrollPane(body);
@@ -873,25 +1017,126 @@ public class MainApp extends Application {
     }
 
     /**
+     * Faixa com o estado da verificação de vazamentos DESTA senha. Quatro
+     * estados bem distintos, cada um com um único ícone:
+     *   - encontrada  -> faixa de atenção (âmbar);
+     *   - não encontrada / não verificada / falha na consulta -> linha discreta.
+     * O texto fala da SENHA, não da conta: aparecer na base do Have I Been Pwned
+     * quer dizer que essa sequência de caracteres já vazou em algum lugar, não
+     * que este serviço foi invadido.
+     */
+    private Region leakBanner(PasswordEntry e) {
+        Long count = leakCounts.get(e);
+        Optional<LeakCheckSummary> summary = storage == null ? Optional.empty() : storage.leakCheckSummary();
+        boolean pwned;
+        long checkedAt;
+        if (count != null) {
+            pwned = count > 0;
+            checkedAt = leakCheckedAtThisSession;
+        } else if (summary.isPresent() && summary.get().affects(e)) {
+            pwned = true;
+            checkedAt = summary.get().checkedAt();
+        } else {
+            pwned = false;
+            checkedAt = 0;
+        }
+
+        String icon;
+        String styleClass;
+        Label headline = new Label();
+        VBox texts = new VBox(2, headline);
+        if (pwned) {
+            icon = AppIcons.WARNING;
+            styleClass = "leak-banner-pwned";
+            headline.setText(tr("detail.leak.pwned.title"));
+            addLeakLine(texts, tr("detail.leak.pwned.action"));
+            if (count != null && count > 0) {
+                addLeakLine(texts, tr("detail.leak.pwned.count", count));
+            }
+        } else if (count != null) {
+            icon = AppIcons.CHECK;
+            styleClass = "leak-banner-clean";
+            headline.setText(tr("detail.leak.clean.title"));
+        } else if (leakLastAttemptFailed) {
+            icon = AppIcons.INFO;
+            styleClass = "leak-banner-failed";
+            headline.setText(tr("detail.leak.failed.title"));
+            addLeakLine(texts, tr("detail.leak.failed.action"));
+        } else {
+            icon = AppIcons.INFO;
+            styleClass = "leak-banner-unchecked";
+            boolean checkingOff = "never".equals(UserPreferences.loadLeakCheckMode());
+            headline.setText(checkingOff ? tr("detail.leak.off.title") : tr("detail.leak.unchecked.title"));
+        }
+        if (checkedAt > 0) {
+            addLeakLine(texts, tr("detail.leak.checked.at", formatDateTime(checkedAt)));
+        }
+        headline.getStyleClass().add("leak-headline");
+        headline.setWrapText(true);
+        texts.setMinWidth(0);
+        HBox.setHgrow(texts, Priority.ALWAYS);
+        HBox banner = new HBox(10, AppIcons.icon(icon, 18), texts);
+        banner.setAlignment(Pos.TOP_LEFT);
+        banner.getStyleClass().addAll("leak-banner", styleClass);
+        banner.setAccessibleRole(javafx.scene.AccessibleRole.TEXT);
+        banner.setAccessibleText(String.join(" ", texts.getChildren().stream()
+                .map(n -> ((Label) n).getText()).toList()));
+        return banner;
+    }
+
+    private static void addLeakLine(VBox texts, String text) {
+        Label l = new Label(text);
+        l.setWrapText(true);
+        l.getStyleClass().add("leak-detail");
+        texts.getChildren().add(l);
+    }
+
+    /** Valor de uma linha do cartão: cortado com "..." e dica com o texto inteiro. */
+    private Label detailValue(String text, boolean placeholder) {
+        Label v = new Label(text);
+        v.getStyleClass().add(placeholder ? "detail-value-placeholder" : "detail-value");
+        v.setMinWidth(0);
+        if (!placeholder) {
+            tooltipWhenTruncated(v);
+        }
+        return v;
+    }
+
+    /**
+     * Mostra o texto completo numa dica SÓ quando ele não coube e foi cortado
+     * com "...". Mede o texto com a mesma fonte do rótulo e compara com a
+     * largura disponível, refazendo a conta quando a largura muda.
+     */
+    private static void tooltipWhenTruncated(Label label) {
+        Tooltip tip = new Tooltip();
+        tip.textProperty().bind(label.textProperty());
+        tip.setWrapText(true);
+        tip.setMaxWidth(480);
+        Runnable check = () -> {
+            javafx.scene.text.Text probe = new javafx.scene.text.Text(label.getText());
+            probe.setFont(label.getFont());
+            double available = label.getWidth() - label.snappedLeftInset() - label.snappedRightInset();
+            boolean truncated = label.getWidth() > 0 && probe.getLayoutBounds().getWidth() > available + 0.5;
+            label.setTooltip(truncated ? tip : null);
+        };
+        label.widthProperty().addListener((o, a, b) -> check.run());
+        label.textProperty().addListener((o, a, b) -> check.run());
+        label.fontProperty().addListener((o, a, b) -> check.run());
+    }
+
+    /**
      * Uma linha "rótulo — valor — [ações]" do cartão de detalhes. Todas as
      * linhas partilham o mesmo esqueleto: rótulo com largura fixa à esquerda,
      * valor que cresce e ocupa o meio, ações alinhadas à direita. É o que faz
      * conta, senha e site ficarem alinhados na vertical.
      */
-    private Region detailRow(String label, String value, Node... trailing) {
-        Label v = null;
-        if (value != null) {
-            v = new Label(value);
-            v.getStyleClass().add("detail-value");
-        }
-        return detailRowNode(label, v, trailing);
-    }
-
-    /** Igual a {@link #detailRow}, mas o valor já vem pronto como nó (ex.: a senha). */
     private Region detailRowNode(String label, Node value, Node... trailing) {
         Label l = new Label(label);
         l.getStyleClass().add("detail-field-label");
-        l.setMinWidth(80);
+        // Largura FIXA do rótulo: é o que alinha os valores de todas as linhas.
+        l.setMinWidth(88);
+        l.setPrefWidth(88);
+        l.setMaxWidth(88);
         HBox row = new HBox(10, l);
         row.setAlignment(Pos.CENTER_LEFT);
         row.getStyleClass().add("detail-row");
@@ -914,88 +1159,52 @@ public class MainApp extends Application {
         return row;
     }
 
-    private Button iconButton(String glyph, Runnable action) {
-        Button b = new Button(glyph);
+    /**
+     * Botão só-ícone (copiar conta, mostrar/ocultar senha). Sem texto visível,
+     * então a dica e o nome acessível (leitor de tela) dizem o que ele faz.
+     * Área de clique de 34x34, igual à altura dos botões com texto.
+     */
+    private Button iconButton(String iconPath, String label, Runnable action) {
+        Button b = new Button();
+        b.setGraphic(AppIcons.icon(iconPath, 18));
         b.getStyleClass().add("icon-button");
+        b.setTooltip(new Tooltip(label));
+        b.setAccessibleText(label);
+        b.setMinWidth(Region.USE_PREF_SIZE);
         b.setOnAction(e -> action.run());
         return b;
     }
 
-    private Button outlineButton(String label, Runnable action) {
-        Button b = new Button(label);
-        b.getStyleClass().add("button-outline");
-        b.setOnAction(e -> action.run());
-        return b;
-    }
-
-    private void openExternal(String url) {
-        String u = url.strip();
-        if (!u.matches("(?i)^https?://.*")) {
-            u = "https://" + u;
-        }
+    /** Abre no navegador um endereço já validado por {@link SiteUrl#browsable}. */
+    private void openExternal(java.net.URI uri) {
         try {
             if (java.awt.Desktop.isDesktopSupported()
                     && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.BROWSE)) {
-                java.awt.Desktop.getDesktop().browse(java.net.URI.create(u));
+                java.awt.Desktop.getDesktop().browse(uri);
             }
         } catch (Exception e) {
             AppLog.plain("falha ao abrir a URL no navegador", e);
         }
     }
 
-    private static String monogram(String s) {
-        String t = s == null ? "" : s.strip();
-        return t.isEmpty() ? "?" : t.substring(0, 1).toUpperCase(Locale.ROOT);
-    }
-
-    private static String monogramColor(String s) {
-        String[] palette = {"#2f6fd0", "#8a4fd8", "#2a9d8f", "#c47f2f", "#c0508a", "#4f7ad8", "#3aa76d"};
-        int h = s == null ? 0 : s.toLowerCase(Locale.ROOT).hashCode();
-        return palette[Math.floorMod(h, palette.length)];
-    }
-
     /**
-     * Avatar de uma credencial: o ícone real da marca (embutido — ver
-     * BrandIcons, sem chamada de rede) quando reconhecemos o serviço; senão o
-     * monograma colorido de sempre. Os dois usam a MESMA classe CSS de
-     * tamanho/formato (ex.: "monogram"), só o conteúdo muda — por fora
-     * continuam parecendo o mesmo "selo".
+     * Avatar de uma credencial: monograma gerado aqui mesmo (iniciais + cor
+     * da paleta própria — ver Monogram), sem logotipo de terceiros. Depende só
+     * do nome do serviço, então é igual na lista, nos detalhes e depois de
+     * reiniciar. Três letras (siglas como "DIO") usam uma fonte um pouco menor.
      */
-    private Region avatarNode(PasswordEntry e, String sizeStyleClass, double tileSize) {
-        Optional<BrandIcons.BrandIcon> found = BrandIcons.lookup(e.getService(), e.getUrl());
-        if (found.isPresent()) {
-            BrandIcons.BrandIcon icon = found.get();
-            SVGPath path = new SVGPath();
-            path.setContent(icon.pathData());
-            path.setFill(Color.web(glyphColorFor(icon.hex())));
-            // O caminho vem num viewBox de 24x24; a escala é o que o traz pro
-            // tamanho do selo (com uma margem, pra não encostar nas bordas).
-            double scale = (tileSize * 0.56) / 24.0;
-            path.setScaleX(scale);
-            path.setScaleY(scale);
-            StackPane tile = new StackPane(path);
-            tile.getStyleClass().add(sizeStyleClass);
-            tile.setStyle("-fx-background-color: #" + icon.hex() + ";");
-            return tile;
-        }
-        Label mono = new Label(monogram(e.getService()));
+    private Region avatarNode(PasswordEntry e, String sizeStyleClass) {
+        String initials = Monogram.initials(e.getService());
+        Label mono = new Label(initials);
         mono.getStyleClass().add(sizeStyleClass);
-        mono.setStyle("-fx-background-color: " + monogramColor(e.getService()) + ";");
+        if (initials.length() >= 3) {
+            mono.getStyleClass().add(sizeStyleClass + "-3");
+        }
+        mono.setStyle("-fx-background-color: " + Monogram.color(e.getService()) + ";");
+        mono.setMinSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
+        // O nome do serviço já está ao lado; o selo é só decoração.
+        mono.setAccessibleRole(javafx.scene.AccessibleRole.NODE);
         return mono;
-    }
-
-    /**
-     * Branco ou quase-preto — o que der mais contraste sobre o fundo colorido
-     * informado (hex de 6 dígitos, sem "#"). Necessário porque a cor oficial
-     * de algumas marcas é bem clara (ex.: a Sony usa branco): sem isso, o
-     * ícone (também branco) desapareceria em cima do próprio selo.
-     */
-    private static String glyphColorFor(String hex) {
-        int r = Integer.parseInt(hex.substring(0, 2), 16);
-        int g = Integer.parseInt(hex.substring(2, 4), 16);
-        int b = Integer.parseInt(hex.substring(4, 6), 16);
-        double brightness = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0;
-        return brightness > 0.6 ? "#1a1f2b" : "#ffffff";
     }
 
     private PasswordEntry selectedEntry() {
@@ -1099,6 +1308,11 @@ public class MainApp extends Application {
      * quando foi o caso); false se o usuário mandou continuar editando.
      */
     private boolean confirmLeaveForm() {
+        return confirmLeaveForm(tr("form.switch.body"));
+    }
+
+    /** Mesma pergunta, com o texto do corpo adequado a quem chama (ex.: fechar a janela). */
+    private boolean confirmLeaveForm(String body) {
         if (!formOpen) {
             return true;
         }
@@ -1110,7 +1324,7 @@ public class MainApp extends Application {
         applyTheme(a.getDialogPane());
         a.setTitle(tr("form.switch.title"));
         a.setHeaderText(tr("form.switch.title"));
-        a.setContentText(tr("form.switch.body"));
+        a.setContentText(body);
         ButtonType save = new ButtonType(tr("form.switch.save"), ButtonBar.ButtonData.YES);
         ButtonType discard = new ButtonType(tr("form.switch.discard"), ButtonBar.ButtonData.NO);
         ButtonType cancel = new ButtonType(tr("form.cancel"), ButtonBar.ButtonData.CANCEL_CLOSE);
@@ -1224,165 +1438,613 @@ public class MainApp extends Application {
     // ------------------------------------------------------------------
 
     /**
-     * Página "Segurança": a verificação de vazamentos inteira acontece aqui
-     * mesmo — explicação, modo (nunca/manual/semanal/mensal), última
-     * verificação, botão "verificar agora" e o resultado. Sem diálogo.
+     * Página "Segurança", em duas abas:
+     *
+     *  - "Senhas e vazamentos": card principal com o RESULTADO da última
+     *    verificação completa (estado, data, próxima ação e, se houver, as
+     *    credenciais afetadas) + card lateral "Agendamento". "Verificar senhas"
+     *    é o único botão primário da página. A explicação técnica fica
+     *    recolhida em "Como sua privacidade é protegida".
+     *  - "Acesso e recuperação": senha mestre e frase de recuperação. Sem
+     *    frase configurada, o título da aba ganha um aviso.
+     *
+     * O resultado vem do resumo gravado DENTRO do cofre (ver
+     * LeakCheckSummary), então data e resultado sempre andam juntos.
      */
     private Region buildSecurityPage() {
-        VBox box = pageBody();
-
-        // --- Bloco 1: como funciona ---
-        Label explanation = new Label(tr("leakcheck.explanation"));
-        explanation.setWrapText(true);
-
-        // --- Bloco 2: frequência ---
-        ToggleGroup group = new ToggleGroup();
-        RadioButton never = leakModeRadio(group, "never", tr("leakcheck.mode.never"));
-        RadioButton manual = leakModeRadio(group, "manual", tr("leakcheck.mode.manual"));
-        RadioButton weekly = leakModeRadio(group, "weekly", tr("leakcheck.mode.weekly"));
-        RadioButton monthly = leakModeRadio(group, "monthly", tr("leakcheck.mode.monthly"));
-        switch (UserPreferences.loadLeakCheckMode()) {
-            case "manual" -> manual.setSelected(true);
-            case "weekly" -> weekly.setSelected(true);
-            case "monthly" -> monthly.setSelected(true);
-            default -> never.setSelected(true);
-        }
-
-        Label modesNote = new Label(tr("leakcheck.modes.note"));
-        modesNote.setWrapText(true);
-        modesNote.getStyleClass().add("field-help");
-
-        Label prefSaved = new Label(tr("leakcheck.pref.saved"));
-        prefSaved.getStyleClass().add("status-success");
-        prefSaved.setVisible(false);
-        prefSaved.setManaged(false);
-        PauseTransition prefSavedHide = new PauseTransition(Duration.seconds(3));
-        prefSavedHide.setOnFinished(e -> {
-            prefSaved.setVisible(false);
-            prefSaved.setManaged(false);
-        });
-
-        // --- Bloco 3: último resultado ---
-        Label lastCheck = new Label(lastLeakCheckText());
-        lastCheck.getStyleClass().add("field-help");
-
-        Button checkAll = new Button(tr("leakcheck.checknow"));
-        checkAll.getStyleClass().add("button-primary");
-        checkAll.setOnAction(e -> runLeakCheck(List.copyOf(entries)));
-
-        Runnable sync = () -> {
-            javafx.scene.control.Toggle sel = group.getSelectedToggle();
-            checkAll.setDisable(sel == null || "never".equals(sel.getUserData()));
-        };
-        sync.run();
-        group.selectedToggleProperty().addListener((o, a, sel) -> {
-            if (sel != null) {
-                UserPreferences.saveLeakCheckMode((String) sel.getUserData());
-                prefSaved.setVisible(true);
-                prefSaved.setManaged(true);
-                prefSavedHide.playFromStart();
+        // O TabPane padrão calcula a altura do conteúdo SEM saber a largura: um
+        // texto que quebra em várias linhas ("Como sua privacidade é protegida")
+        // recebia altura de uma linha só e sumia. Aqui ele declara que a altura
+        // depende da largura (content bias) e mede a aba selecionada com a
+        // largura de verdade — a VBox e a ScrollPane de fora passam a perguntar
+        // a altura certa.
+        TabPane tabs = new TabPane() {
+            @Override
+            public javafx.geometry.Orientation getContentBias() {
+                return javafx.geometry.Orientation.HORIZONTAL;
             }
-            sync.run();
-        });
 
-        boolean haveResult = !lastLeakResult.isEmpty();
-        securityResult = new Label(haveResult ? lastLeakResult : tr("leakcheck.result.none"));
-        securityResult.setWrapText(true);
-        securityResult.getStyleClass().add(
-                haveResult && lastLeakResultPwned ? "security-result-pwned" : "security-result");
+            @Override
+            protected double computePrefHeight(double width) {
+                double base = super.computePrefHeight(width);
+                Tab sel = getSelectionModel().getSelectedItem();
+                if (width <= 0 || sel == null || !(sel.getContent() instanceof Region content)) {
+                    return base;
+                }
+                Node header = lookup(".tab-header-area");
+                Node area = lookup(".tab-content-area");
+                Insets areaInsets = area instanceof Region r ? r.getInsets() : Insets.EMPTY;
+                double inner = width - snappedLeftInset() - snappedRightInset()
+                        - areaInsets.getLeft() - areaInsets.getRight();
+                double needed = snappedTopInset() + snappedBottomInset()
+                        + (header == null ? 0 : header.prefHeight(-1))
+                        + areaInsets.getTop() + areaInsets.getBottom()
+                        + content.prefHeight(inner);
+                return Math.max(base, needed);
+            }
+        };
+        tabs.getStyleClass().add("security-tabs");
+        tabs.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
 
-        VBox frequency = new VBox(6, never, manual, weekly, monthly, modesNote, prefSaved);
-        VBox result = new VBox(8, lastCheck, securityResult, new HBox(10, checkAll));
+        Tab leaks = new Tab(tr("security.tab.leaks"), buildLeaksTab());
+        Tab access = new Tab(tr("security.tab.access"), buildAccessTab());
+        if (storage != null && !storage.hasRecoveryPhrase()) {
+            Label warn = new Label("⚠");
+            warn.getStyleClass().add("tab-warning");
+            access.setGraphic(warn);
+            access.setTooltip(new Tooltip(tr("security.tab.access.warning")));
+        }
+        tabs.getTabs().addAll(leaks, access);
+        // Gerar/remover a frase reconstrói a página: volta para a mesma aba.
+        tabs.getSelectionModel().select(Math.min(securityTabIndex, 1));
+        tabs.getSelectionModel().selectedIndexProperty().addListener((o, a, i) -> securityTabIndex = i.intValue());
 
-        box.getChildren().addAll(
-                fieldBlock(tr("leakcheck.section.how"), explanation),
-                fieldBlock(tr("leakcheck.section.frequency"), frequency),
-                fieldBlock(tr("leakcheck.section.result"), result),
-                fieldBlock(tr("security.recovery.title"), buildRecoverySection()));
+        VBox box = pageBody();
+        box.getStyleClass().add("security-page");
+        box.getChildren().add(tabs);
         return box;
     }
 
-    /**
-     * Bloco "Frase de recuperação" da página Segurança: estado atual (tem ou
-     * não) + botão de gerar/gerar de novo + botão de remover (só aparece se
-     * já existir uma).
-     */
-    private Region buildRecoverySection() {
-        Label explanation = new Label(tr("security.recovery.explanation"));
-        explanation.setWrapText(true);
+    private Region buildLeaksTab() {
+        // --- Card principal: resultado ---
+        securityResultBox = new VBox(8);
+        refreshSecurityResult();
 
+        Button checkAll = new Button(tr("leakcheck.checkall"));
+        checkAll.getStyleClass().add("button-primary");
+        checkAll.setOnAction(e -> runLeakCheck(List.copyOf(entries)));
+        // Desabilitado com a verificação desligada OU enquanto uma já roda —
+        // sem isso, dois cliques disparavam duas varreduras em paralelo.
+        checkAll.disableProperty().bind(Bindings.createBooleanBinding(
+                () -> "never".equals(leakCheckMode.get()) || leakCheckRunning.get(),
+                leakCheckMode, leakCheckRunning));
+
+        VBox resultCard = new VBox(12, cardTitle(tr("leakcheck.card.title")), securityResultBox, new HBox(checkAll));
+        resultCard.getStyleClass().addAll("detail-card", "security-card");
+
+        // --- Card lateral: agendamento ---
+        ComboBox<String> mode = new ComboBox<>();
+        mode.getItems().addAll("never", "manual", "weekly", "monthly");
+        mode.setConverter(new StringConverter<>() {
+            @Override public String toString(String m) {
+                return m == null ? "" : tr("leakcheck.mode." + m);
+            }
+            @Override public String fromString(String s) { return "never"; }
+        });
+        mode.setValue(leakCheckMode.get());
+        mode.setMaxWidth(Double.MAX_VALUE);
+        Label modeHelp = new Label(tr("leakcheck.schedule.help." + leakCheckMode.get()));
+        modeHelp.setWrapText(true);
+        modeHelp.getStyleClass().add("field-help");
+        mode.valueProperty().addListener((o, a, v) -> {
+            if (v != null) {
+                UserPreferences.saveLeakCheckMode(v);
+                leakCheckMode.set(v);
+                modeHelp.setText(tr("leakcheck.schedule.help." + v));
+                refreshSecurityResult(); // "próxima ação" depende do modo
+            }
+        });
+        Label autosave = new Label(tr("leakcheck.schedule.autosave"));
+        autosave.setWrapText(true);
+        autosave.getStyleClass().add("security-autosave");
+
+        VBox scheduleCard = new VBox(10, cardTitle(tr("leakcheck.schedule.title")), mode, modeHelp, autosave);
+        scheduleCard.getStyleClass().addAll("detail-card", "security-card");
+
+        // --- Privacidade: uma frase sempre visível + detalhe técnico recolhido ---
+        Label privacyShort = new Label(tr("leakcheck.privacy.short"));
+        privacyShort.setWrapText(true);
+        privacyShort.getStyleClass().add("field-help");
+        Label privacyLong = new Label(tr("leakcheck.explanation"));
+        privacyLong.setWrapText(true);
+        privacyLong.getStyleClass().addAll("field-help", "disclosure-body");
+        privacyLong.setVisible(false);
+        privacyLong.setManaged(false);
+        // Botão "mostrar/ocultar" + texto na própria VBox, em vez de TitledPane:
+        // o TitledPane calculava a altura do conteúdo para UMA linha (antes de
+        // saber a largura) e, com o texto quebrando em duas, não mostrava nada.
+        Button privacyToggle = new Button(tr("leakcheck.privacy.title"));
+        privacyToggle.getStyleClass().add("disclosure");
+        privacyToggle.setGraphic(disclosureArrow(false));
+        privacyToggle.setOnAction(e -> {
+            boolean open = !privacyLong.isVisible();
+            privacyLong.setVisible(open);
+            privacyLong.setManaged(open);
+            privacyToggle.setGraphic(disclosureArrow(open));
+            // A ScrollPane da página não refaz o layout sozinha quando o
+            // conteúdo cresce: sem isto o texto aberto ficava espremido.
+            for (javafx.scene.Parent p = privacyToggle.getParent(); p != null; p = p.getParent()) {
+                if (p instanceof ScrollPane scroll) {
+                    scroll.requestLayout();
+                    if (scroll.getContent() instanceof javafx.scene.Parent c) {
+                        c.requestLayout();
+                    }
+                }
+            }
+        });
+        privacyToggle.setAccessibleRole(javafx.scene.AccessibleRole.TOGGLE_BUTTON);
+
+        return new VBox(16, responsiveRow(resultCard, scheduleCard, 720),
+                new VBox(8, privacyShort, new VBox(6, privacyToggle, privacyLong)));
+    }
+
+    /** Setinha do "mostrar/ocultar": ▸ fechado, ▾ aberto. */
+    private static Node disclosureArrow(boolean open) {
+        javafx.scene.shape.Polygon p = open
+                ? new javafx.scene.shape.Polygon(0, 0, 9, 0, 4.5, 6)
+                : new javafx.scene.shape.Polygon(0, 0, 6, 4.5, 0, 9);
+        p.getStyleClass().add("disclosure-arrow");
+        return p;
+    }
+
+    private Region buildAccessTab() {
+        // --- Senha mestre ---
+        Label masterDesc = new Label(tr("security.master.desc"));
+        masterDesc.setWrapText(true);
+        Button change = new Button(tr("security.changepw.button"));
+        change.getStyleClass().add("button-outline");
+        change.setOnAction(e -> onChangeMasterPassword());
+        VBox master = new VBox(10, cardTitle(tr("security.master.title")), masterDesc, new HBox(change));
+        master.getStyleClass().addAll("detail-card", "security-card");
+
+        // --- Frase de recuperação ---
         boolean hasPhrase = storage != null && storage.hasRecoveryPhrase();
         Label status = new Label(hasPhrase ? tr("security.recovery.status.on") : tr("security.recovery.status.off"));
-        status.getStyleClass().add(hasPhrase ? "status-success" : "status-neutral");
+        status.getStyleClass().add(hasPhrase ? "status-success" : "recovery-off");
+        Region spacer = new Region();
+        HBox.setHgrow(spacer, Priority.ALWAYS);
+        HBox head = new HBox(10, cardTitle(tr("security.recovery.title")), spacer, status);
+        head.setAlignment(Pos.CENTER_LEFT);
 
-        Button generateBtn = new Button(hasPhrase ? tr("security.recovery.regenerate") : tr("security.recovery.generate"));
-        generateBtn.getStyleClass().add("button-primary");
-        generateBtn.setOnAction(e -> onGenerateRecoveryPhrase(hasPhrase));
-
-        HBox buttons = new HBox(10, generateBtn);
+        Label recoveryDesc = new Label(tr("security.recovery.desc"));
+        recoveryDesc.setWrapText(true);
+        Button recoveryBtn;
         if (hasPhrase) {
-            Button removeBtn = new Button(tr("security.recovery.remove"));
-            removeBtn.getStyleClass().add("button-ghost");
-            removeBtn.setOnAction(e -> onRemoveRecoveryPhrase());
-            buttons.getChildren().add(removeBtn);
+            recoveryBtn = new Button(tr("security.recovery.manage"));
+            recoveryBtn.getStyleClass().add("button-outline");
+            recoveryBtn.setOnAction(e -> onManageRecovery());
+        } else {
+            recoveryBtn = new Button(tr("security.recovery.setup"));
+            recoveryBtn.getStyleClass().add("button-primary");
+            recoveryBtn.setOnAction(e -> onGenerateRecoveryPhrase());
         }
+        VBox recovery = new VBox(10, head, recoveryDesc, new HBox(recoveryBtn));
+        recovery.getStyleClass().addAll("detail-card", "security-card");
 
-        return new VBox(8, explanation, status, buttons);
+        VBox box = new VBox(16, master, recovery);
+        box.getStyleClass().add("security-access");
+        return box;
     }
 
-    /** Gera (ou REgera, substituindo a anterior) a frase de recuperação do cofre atual. */
-    private void onGenerateRecoveryPhrase(boolean regenerating) {
-        if (storage == null) {
+    private Label cardTitle(String text) {
+        Label l = new Label(text);
+        l.getStyleClass().add("security-card-title");
+        return l;
+    }
+
+    /**
+     * Dois cards lado a lado (o principal cresce, o lateral tem largura fixa)
+     * que viram uma coluna quando a largura disponível cai abaixo do limite.
+     */
+    private Region responsiveRow(Region main, Region side, double breakpoint) {
+        side.setPrefWidth(270);
+        side.setMinWidth(230);
+        HBox.setHgrow(main, Priority.ALWAYS);
+        main.setMaxWidth(Double.MAX_VALUE);
+        HBox row = new HBox(16);
+        VBox column = new VBox(16);
+        StackPane host = new StackPane(row);
+        row.getChildren().setAll(main, side);
+        host.widthProperty().addListener((o, a, w) -> {
+            boolean narrow = w.doubleValue() < breakpoint;
+            if (narrow && host.getChildren().get(0) == row) {
+                row.getChildren().clear();
+                side.setMaxWidth(Double.MAX_VALUE);
+                column.getChildren().setAll(main, side);
+                host.getChildren().setAll(column);
+            } else if (!narrow && host.getChildren().get(0) == column) {
+                column.getChildren().clear();
+                side.setMaxWidth(Region.USE_PREF_SIZE);
+                row.getChildren().setAll(main, side);
+                host.getChildren().setAll(row);
+            }
+        });
+        return host;
+    }
+
+    /**
+     * Refaz o conteúdo do card "Última verificação": estado em destaque,
+     * data e quantidade, próxima ação e — se houver vazamentos — a lista das
+     * credenciais afetadas, cada uma abrindo a credencial em "Meu cofre".
+     */
+    private void refreshSecurityResult() {
+        if (securityResultBox == null) {
             return;
         }
-        if (regenerating && !confirmRegenerateRecoveryPhrase()) {
-            return;
+        Optional<LeakCheckSummary> found = storage == null ? Optional.empty() : storage.leakCheckSummary();
+        Label state = new Label();
+        state.setWrapText(true);
+        Label detail = new Label();
+        detail.setWrapText(true);
+        detail.getStyleClass().add("field-help");
+        Label next = new Label();
+        next.setWrapText(true);
+        next.getStyleClass().add("security-next");
+        List<Node> extra = new ArrayList<>();
+
+        if (leakCheckRunning.get()) {
+            state.setText(tr("leakcheck.state.running"));
+            state.getStyleClass().add("security-state");
+        } else if (found.isEmpty()) {
+            state.setText(tr("leakcheck.state.none"));
+            state.getStyleClass().add("security-state");
+            next.setText("never".equals(leakCheckMode.get())
+                    ? tr("leakcheck.state.off.next") : tr("leakcheck.state.none.next"));
+        } else {
+            LeakCheckSummary s = found.get();
+            detail.setText(tr(s.checked() == 1 ? "leakcheck.state.meta.one" : "leakcheck.state.meta.other",
+                    s.checked(), formatDateTime(s.checkedAt())));
+            if (!s.anyPwned()) {
+                state.setText(tr("leakcheck.state.clean"));
+                state.getStyleClass().add("security-state-ok");
+                next.setText(nextLeakCheckText(s));
+            } else {
+                state.setText(tr(s.pwned() == 1 ? "leakcheck.state.pwned.one" : "leakcheck.state.pwned.other",
+                        s.pwned()));
+                state.getStyleClass().add("security-state-pwned");
+                next.setText(tr("leakcheck.state.pwned.next"));
+                List<PasswordEntry> affected = entries.stream().filter(s::affects)
+                        .sorted(Comparator.comparing(e -> e.getService().toLowerCase(Locale.ROOT)))
+                        .toList();
+                if (!affected.isEmpty()) {
+                    Label title = new Label(tr("leakcheck.affected.title"));
+                    title.getStyleClass().add("field-label");
+                    VBox list = new VBox(2);
+                    affected.forEach(e -> list.getChildren().add(affectedRow(e)));
+                    extra.add(new VBox(6, title, list));
+                }
+                if (affected.size() < s.pwned()) {
+                    Label gone = new Label(tr("leakcheck.affected.changed"));
+                    gone.setWrapText(true);
+                    gone.getStyleClass().add("field-help");
+                    extra.add(gone);
+                }
+            }
         }
-        List<String> phrase = storage.generateRecoveryPhrase();
-        showRecoveryPhraseScreen(phrase);
-        showNav("security"); // reconstroi a página pra refletir o novo estado
+        securityResultBox.getChildren().setAll(state);
+        if (!detail.getText().isEmpty()) {
+            securityResultBox.getChildren().add(detail);
+        }
+        if (!next.getText().isEmpty()) {
+            securityResultBox.getChildren().add(next);
+        }
+        securityResultBox.getChildren().addAll(extra);
     }
 
-    private boolean confirmRegenerateRecoveryPhrase() {
-        Alert alert = new Alert(Alert.AlertType.CONFIRMATION);
-        applyTheme(alert.getDialogPane());
-        loadDialogIcon(alert);
-        alert.setTitle(tr("security.recovery.regenerate.confirm.title"));
-        alert.setHeaderText(tr("security.recovery.regenerate.confirm.title"));
-        setWrappingContent(alert, tr("security.recovery.regenerate.confirm.body"));
-        ButtonType yes = new ButtonType(tr("security.recovery.regenerate"), ButtonBar.ButtonData.OK_DONE);
-        ButtonType no = new ButtonType(tr("button.cancel"), ButtonBar.ButtonData.CANCEL_CLOSE);
-        alert.getButtonTypes().setAll(yes, no);
-        return alert.showAndWait().orElse(no) == yes;
+    /** Linha clicável (ícone + nome + conta) de uma credencial afetada. */
+    private Button affectedRow(PasswordEntry e) {
+        Label name = new Label(e.getService());
+        name.getStyleClass().add("cell-name");
+        VBox text = new VBox(1, name);
+        if (!e.getAccount().isBlank()) {
+            Label account = new Label(e.getAccount());
+            account.getStyleClass().add("cell-account");
+            text.getChildren().add(account);
+        }
+        HBox content = new HBox(10, avatarNode(e, "monogram"), text);
+        content.setAlignment(Pos.CENTER_LEFT);
+        Button row = new Button();
+        row.setGraphic(content);
+        row.getStyleClass().add("affected-row");
+        row.setMaxWidth(Double.MAX_VALUE);
+        row.setAlignment(Pos.CENTER_LEFT);
+        row.setAccessibleText(tr("leakcheck.affected.open", e.getService()));
+        row.setOnAction(ev -> openInVault(e));
+        return row;
     }
 
-    /** Desativa a frase de recuperação do cofre atual, com confirmação antes. */
-    private void onRemoveRecoveryPhrase() {
+    /** Vai para "Meu cofre" com esta credencial selecionada e visível. */
+    private void openInVault(PasswordEntry e) {
+        showNav("vault");
+        if (credentialList != null && entries.contains(e)) {
+            credentialList.getSelectionModel().select(e);
+            credentialList.scrollTo(e);
+            credentialList.requestFocus();
+        }
+    }
+
+    /** "Próxima ação" quando a última verificação não achou nada. */
+    private String nextLeakCheckText(LeakCheckSummary s) {
+        long days = switch (leakCheckMode.get()) {
+            case "weekly" -> 7;
+            case "monthly" -> 30;
+            default -> 0;
+        };
+        if (days == 0) {
+            return "never".equals(leakCheckMode.get())
+                    ? tr("leakcheck.state.off.next") : tr("leakcheck.state.clean.next");
+        }
+        return tr("leakcheck.next.auto", formatDate(s.checkedAt() + java.time.Duration.ofDays(days).toMillis()));
+    }
+
+    private String formatDateTime(long epochMillis) {
+        return java.time.LocalDateTime
+                .ofInstant(java.time.Instant.ofEpochMilli(epochMillis), java.time.ZoneId.systemDefault())
+                .format(java.time.format.DateTimeFormatter
+                        .ofLocalizedDateTime(java.time.format.FormatStyle.SHORT)
+                        .withLocale(language));
+    }
+
+    private String formatDate(long epochMillis) {
+        return java.time.LocalDate
+                .ofInstant(java.time.Instant.ofEpochMilli(epochMillis), java.time.ZoneId.systemDefault())
+                .format(java.time.format.DateTimeFormatter
+                        .ofLocalizedDate(java.time.format.FormatStyle.MEDIUM)
+                        .withLocale(language));
+    }
+
+    /**
+     * "Gerenciar recuperação…": as duas ações sobre uma frase JÁ configurada,
+     * cada uma com a consequência escrita do lado. Este diálogo É a
+     * confirmação — clicar numa das ações executa direto.
+     */
+    private void onManageRecovery() {
         if (storage == null || !storage.hasRecoveryPhrase()) {
             return;
         }
-        Alert alert = new Alert(Alert.AlertType.CONFIRMATION);
-        applyTheme(alert.getDialogPane());
-        loadDialogIcon(alert);
-        alert.setTitle(tr("security.recovery.remove.confirm.title"));
-        alert.setHeaderText(tr("security.recovery.remove.confirm.title"));
-        setWrappingContent(alert, tr("security.recovery.remove.confirm.body"));
-        ButtonType yes = new ButtonType(tr("security.recovery.remove"), ButtonBar.ButtonData.OK_DONE);
-        ButtonType no = new ButtonType(tr("button.cancel"), ButtonBar.ButtonData.CANCEL_CLOSE);
-        alert.getButtonTypes().setAll(yes, no);
-        if (alert.showAndWait().orElse(no) == yes) {
-            storage.removeRecoveryPhrase();
+        Dialog<ButtonType> dialog = new Dialog<>();
+        dialog.setTitle(tr("security.recovery.manage.title"));
+        dialog.setHeaderText(tr("security.recovery.manage.title"));
+        applyTheme(dialog.getDialogPane());
+        loadDialogIcon(dialog);
+
+        String[] choice = {null};
+        Button regenerate = new Button(tr("security.recovery.regenerate"));
+        regenerate.getStyleClass().add("button-outline");
+        regenerate.setOnAction(e -> {
+            choice[0] = "regenerate";
+            dialog.close();
+        });
+        Label regenerateDesc = new Label(tr("security.recovery.manage.regenerate.desc"));
+        regenerateDesc.setWrapText(true);
+        regenerateDesc.getStyleClass().add("field-help");
+
+        Button remove = new Button(tr("security.recovery.remove"));
+        remove.getStyleClass().add("button-danger-outline");
+        remove.setOnAction(e -> {
+            choice[0] = "remove";
+            dialog.close();
+        });
+        Label removeDesc = new Label(tr("security.recovery.manage.remove.desc"));
+        removeDesc.setWrapText(true);
+        removeDesc.getStyleClass().add("field-help");
+
+        VBox content = new VBox(14,
+                new VBox(6, regenerate, regenerateDesc),
+                new Separator(),
+                new VBox(6, remove, removeDesc));
+        content.setPrefWidth(420);
+        dialog.getDialogPane().setContent(content);
+        dialog.getDialogPane().getButtonTypes().add(
+                new ButtonType(tr("button.close"), ButtonBar.ButtonData.CANCEL_CLOSE));
+        dialog.showAndWait();
+
+        if ("regenerate".equals(choice[0])) {
+            onGenerateRecoveryPhrase();
+        } else if ("remove".equals(choice[0])) {
+            try {
+                storage.removeRecoveryPhrase();
+            } catch (java.io.UncheckedIOException ex) {
+                AppLog.plain("falha ao remover a frase de recuperação", ex);
+                showError(tr("security.recovery.failed"));
+            }
             showNav("security");
         }
     }
 
+    /** Gera (ou REgera, substituindo a anterior) a frase de recuperação do cofre atual. */
+    private void onGenerateRecoveryPhrase() {
+        if (storage == null) {
+            return;
+        }
+        List<String> phrase;
+        try {
+            phrase = storage.generateRecoveryPhrase();
+        } catch (java.io.UncheckedIOException ex) {
+            AppLog.plain("falha ao gravar a frase de recuperação", ex);
+            showError(tr("security.recovery.failed"));
+            return;
+        }
+        showRecoveryPhraseScreen(phrase);
+        showNav("security"); // reconstroi a página pra refletir o novo estado
+    }
+
+    /** Estado do backup do cofre ABERTO, a partir do que dá para saber com certeza. */
+    private enum BackupState { NONE, CHANGED, UP_TO_DATE, UNKNOWN }
+
+    /**
+     * Página "Backups": cartão principal (backup do cofre, com o estado real),
+     * cartão de restaurar e, abaixo e mais discreta, a seção de migração.
+     *
+     * O estado vem do registro gravado DENTRO do cofre (BackupRecord): por
+     * isso acompanha o cofre certo depois de restaurar ou redefinir. Sem
+     * registro, mas com uma data antiga em settings.properties (backups feitos
+     * antes desta versão), o app diz que não consegue confirmar — nunca
+     * presume que está em dia.
+     */
     private Region buildBackupPage() {
         VBox box = pageBody();
-        box.getChildren().addAll(
-                pageAction(tr("backup"), tr("backup.page.desc"), tr("backup.action"), this::onBackup),
-                pageAction(tr("restore"), tr("restore.chooser.title"), tr("restore.action"), this::onRestoreBackup),
-                pageAction(tr("menu.import"), tr("import.header"), tr("import.action"), this::onImport));
+        box.getStyleClass().add("backup-page");
+        box.getChildren().addAll(buildBackupMainCard(), buildRestoreCard(), buildMigrationSection());
         return box;
+    }
+
+    private Region buildBackupMainCard() {
+        Optional<BackupRecord> record = storage == null ? Optional.empty() : storage.backupRecord();
+        long legacyAt = UserPreferences.loadLastBackupAt();
+        BackupState state = record.isPresent()
+                ? (storage.changedSince(record.get()) ? BackupState.CHANGED : BackupState.UP_TO_DATE)
+                : (legacyAt > 0 ? BackupState.UNKNOWN : BackupState.NONE);
+
+        Label title = new Label(tr("backup.card.title"));
+        title.getStyleClass().add("backup-card-title");
+        javafx.scene.shape.Circle dot = new javafx.scene.shape.Circle(4);
+        dot.getStyleClass().addAll("backup-dot", "backup-dot-" + state.name().toLowerCase(Locale.ROOT));
+        Label status = new Label(tr("backup.state." + state.name().toLowerCase(Locale.ROOT)));
+        status.setWrapText(true);
+        status.getStyleClass().add("backup-status");
+        HBox statusRow = new HBox(8, dot, status);
+        statusRow.setAlignment(Pos.CENTER_LEFT);
+        VBox heading = new VBox(4, title, statusRow);
+
+        Button create = new Button(tr("backup.create"));
+        create.getStyleClass().add("button-primary");
+        create.setMinWidth(Region.USE_PREF_SIZE);
+        create.setOnAction(e -> onBackup());
+
+        VBox card = new VBox(12, actionRow(AppIcons.FILE, heading, create));
+        card.getStyleClass().addAll("detail-card", "backup-card", "backup-card-main");
+
+        GridPane facts = new GridPane();
+        facts.setHgap(18);
+        facts.setVgap(6);
+        facts.getStyleClass().add("backup-facts");
+        if (record.isPresent()) {
+            addBackupFact(facts, 0, tr("backup.fact.created"), formatDateTime(record.get().createdAt()));
+            addBackupFact(facts, 1, tr("backup.fact.file"), record.get().fileName());
+        } else if (state == BackupState.UNKNOWN) {
+            addBackupFact(facts, 0, tr("backup.fact.legacy"), formatDateTime(legacyAt));
+        }
+        if (!facts.getChildren().isEmpty()) {
+            card.getChildren().add(facts);
+        }
+        if (state == BackupState.UNKNOWN) {
+            card.getChildren().add(backupNote(tr("backup.state.unknown.note")));
+        }
+        Region rule = new Region();
+        rule.getStyleClass().add("backup-rule");
+        card.getChildren().addAll(rule, backupNote(tr("backup.hint.offsite")));
+        if (record.isPresent()) {
+            card.getChildren().add(backupNote(tr("backup.hint.not.monitored")));
+        }
+        return card;
+    }
+
+    private Region buildRestoreCard() {
+        Label title = new Label(tr("restore.card.title"));
+        title.getStyleClass().add("backup-card-title-secondary");
+        Label desc = new Label(tr("restore.card.desc"));
+        desc.setWrapText(true);
+        desc.getStyleClass().add("backup-desc");
+        Button restore = new Button(tr("restore.card.action"));
+        restore.getStyleClass().add("button-secondary");
+        restore.setMinWidth(Region.USE_PREF_SIZE);
+        restore.setOnAction(e -> onRestoreBackup());
+        VBox card = new VBox(actionRow(AppIcons.RESTORE, new VBox(4, title, desc), restore));
+        card.getStyleClass().addAll("detail-card", "backup-card");
+        return card;
+    }
+
+    private Region buildMigrationSection() {
+        Label section = new Label(tr("backup.section.migration"));
+        section.getStyleClass().add("backup-section-label");
+        Region line = new Region();
+        line.getStyleClass().add("backup-rule");
+        HBox.setHgrow(line, Priority.ALWAYS);
+        HBox header = new HBox(12, section, line);
+        header.setAlignment(Pos.CENTER_LEFT);
+
+        Label title = new Label(tr("import.card.title"));
+        title.getStyleClass().add("backup-card-title-secondary");
+        Label desc = new Label(tr("import.card.desc"));
+        desc.setWrapText(true);
+        desc.getStyleClass().add("backup-desc");
+        Button importBtn = new Button(tr("import.card.action"));
+        importBtn.getStyleClass().add("button-secondary");
+        importBtn.setMinWidth(Region.USE_PREF_SIZE);
+        importBtn.setOnAction(e -> onImport());
+        Region row = actionRow(AppIcons.SWAP, new VBox(4, title, desc), importBtn);
+        row.getStyleClass().add("backup-migration-row");
+        VBox box = new VBox(10, header, row);
+        box.getStyleClass().add("backup-migration");
+        return box;
+    }
+
+    private static void addBackupFact(GridPane grid, int row, String label, String value) {
+        Label l = new Label(label);
+        l.getStyleClass().add("detail-field-label");
+        Label v = new Label(value);
+        v.getStyleClass().add("detail-value");
+        v.setWrapText(true);
+        grid.add(l, 0, row);
+        grid.add(v, 1, row);
+    }
+
+    private static Label backupNote(String text) {
+        Label l = new Label(text);
+        l.setWrapText(true);
+        l.getStyleClass().add("field-help");
+        return l;
+    }
+
+    /**
+     * Linha "ícone + textos à esquerda, ação à direita". Em largura pequena a
+     * ação desce para baixo do texto, em vez de espremer ou passar por cima.
+     */
+    private Region actionRow(String iconPath, Region texts, Button action) {
+        Node icon = AppIcons.icon(iconPath, 26, "app-icon-large");
+        StackPane iconBox = new StackPane(icon);
+        iconBox.getStyleClass().add("backup-icon");
+        iconBox.setMinWidth(Region.USE_PREF_SIZE);
+        texts.setMinWidth(0);
+        HBox.setHgrow(texts, Priority.ALWAYS);
+        HBox left = new HBox(14, iconBox, texts);
+        left.setAlignment(Pos.TOP_LEFT);
+        HBox.setHgrow(left, Priority.ALWAYS);
+        left.setMinWidth(0);
+
+        HBox wide = new HBox(16);
+        wide.setAlignment(Pos.CENTER_LEFT);
+        VBox narrow = new VBox(12);
+        StackPane host = new StackPane();
+        Runnable place = () -> {
+            boolean small = host.getWidth() > 0 && host.getWidth() < 560;
+            if (small && !narrow.getChildren().contains(left)) {
+                wide.getChildren().clear();
+                HBox actionBox = new HBox(action);
+                actionBox.setPadding(new Insets(0, 0, 0, 40));
+                narrow.getChildren().setAll(left, actionBox);
+                host.getChildren().setAll(narrow);
+            } else if (!small && !wide.getChildren().contains(left)) {
+                narrow.getChildren().clear();
+                wide.getChildren().setAll(left, action);
+                host.getChildren().setAll(wide);
+            }
+        };
+        wide.getChildren().setAll(left, action);
+        host.getChildren().setAll(wide);
+        host.widthProperty().addListener((o, a, b) -> place.run());
+        return host;
     }
 
     private Region buildSettingsPage() {
@@ -1443,6 +2105,25 @@ public class MainApp extends Application {
         autolockHelp.setWrapText(true);
         autolockHelp.getStyleClass().add("field-help");
 
+        // Prazo para a senha copiada sair da área de transferência.
+        ComboBox<Integer> clipboardDelay = new ComboBox<>();
+        clipboardDelay.getItems().addAll(ClipboardGuard.DELAY_OPTIONS_SECONDS);
+        clipboardDelay.setConverter(new StringConverter<>() {
+            @Override public String toString(Integer s) {
+                return s == null ? "" : clipboardDelayText(s);
+            }
+            @Override public Integer fromString(String s) { return ClipboardGuard.DEFAULT_DELAY_SECONDS; }
+        });
+        clipboardDelay.setValue(UserPreferences.loadClipboardClearSeconds());
+        clipboardDelay.valueProperty().addListener((o, a, v) -> {
+            if (v != null) {
+                UserPreferences.saveClipboardClearSeconds(v); // vale a partir da próxima cópia
+            }
+        });
+        Label clipboardHelp = new Label(tr("settings.clipboard.help"));
+        clipboardHelp.setWrapText(true);
+        clipboardHelp.getStyleClass().add("field-help");
+
         // Mostrar/ocultar a conta (e-mail) embaixo de cada nome na lista.
         CheckBox showAccount = new CheckBox(tr("settings.list.showaccount"));
         showAccount.setSelected(showAccountInList);
@@ -1461,6 +2142,7 @@ public class MainApp extends Application {
                 fieldBlock(tr("settings.theme"), themeBox),
                 fieldBlock(tr("settings.language"), lang),
                 fieldBlock(tr("settings.autolock"), new VBox(6, autolock, autolockHelp)),
+                fieldBlock(tr("settings.clipboard"), new VBox(6, clipboardDelay, clipboardHelp)),
                 fieldBlock(tr("settings.list"), new VBox(6, showAccount, showAccountHelp)));
         return box;
     }
@@ -1506,27 +2188,6 @@ public class MainApp extends Application {
         return b;
     }
 
-    private Region pageAction(String title, String description, String actionLabel, Runnable action) {
-        Label t = new Label(title);
-        t.getStyleClass().add("field-label");
-        Button go = new Button(actionLabel);
-        go.getStyleClass().add("button-outline");
-        go.setOnAction(e -> action.run());
-        Region sp = new Region();
-        HBox.setHgrow(sp, Priority.ALWAYS);
-        HBox head = new HBox(10, t, sp, go);
-        head.setAlignment(Pos.CENTER_LEFT);
-        VBox card = new VBox(4, head);
-        if (description != null && !description.isBlank()) {
-            Label d = new Label(description);
-            d.setWrapText(true);
-            d.getStyleClass().add("cell-account");
-            card.getChildren().add(d);
-        }
-        card.getStyleClass().add("detail-card");
-        return card;
-    }
-
     /**
      * "Bloquear cofre": limpa a chave e as credenciais da memória e volta para
      * a tela de desbloqueio. Se o usuário cancelar o desbloqueio, o app fecha.
@@ -1535,14 +2196,30 @@ public class MainApp extends Application {
         if (idleTick != null) {
             idleTick.stop();
         }
+        // Tudo o que é visível ou copiável sai ANTES do diálogo de desbloqueio
+        // abrir: a janela principal continua atrás dele, e um formulário
+        // aberto mostraria a senha digitada para quem chegasse ao computador.
+        // (O que estava sendo digitado e não foi salvo se perde — é o preço de
+        // bloquear; salvar sem a pessoa pedir seria pior.)
+        clearFormFields();
+        editingEntry = null;
+        formOpen = false;
+        clearClipboardIfOurs();
+        leakCheckSession.invalidate(); // resultado que chegar depois é descartado
+        leakCheckRunning.set(false);
+        showNotice(null);
         storage = null;
         entries.clear();
         revealedEntries.clear();
         leakCounts.clear();
-        editingEntry = null;
-        formOpen = false;
+        leakCheckedAtThisSession = 0;
+        leakLastAttemptFailed = false;
+        showLockedView();
         if (unlockExistingVault() && storage != null) {
             entries.setAll(storage.loadAll());
+            // O mesmo aviso da abertura: desbloquear de novo também pode cair
+            // no vault.bak se o vault.dat tiver se danificado nesse meio-tempo.
+            warnIfOpenedFromBackup();
             // Na prática já deve ter sido resolvido no primeiro desbloqueio
             // desta execução (ver setUpVault) — chamado de novo aqui só por
             // segurança; o próprio método não faz nada se já foi oferecida.
@@ -1552,6 +2229,34 @@ public class MainApp extends Application {
         } else {
             Platform.exit();
         }
+    }
+
+    /**
+     * O vault.dat não abriu e o cofre veio do vault.bak (cópia da gravação
+     * anterior): avisa que a última alteração pode faltar. Usado na abertura
+     * do app e em todo desbloqueio depois de um bloqueio.
+     */
+    private void warnIfOpenedFromBackup() {
+        if (storage != null && storage.wasOpenedFromBackup()) {
+            AppLog.plain("vault.dat não abriu; cofre aberto a partir do vault.bak");
+            showWarning(tr("vault.from.backup.header"), tr("vault.from.backup.content"));
+        }
+    }
+
+    /** Vista vazia mostrada atrás do diálogo de desbloqueio (nada do cofre à vista). */
+    private void showLockedView() {
+        if (pageHost == null) {
+            return;
+        }
+        navButtons.forEach((k, b) -> b.pseudoClassStateChanged(NAV_ACTIVE, false));
+        primaryAction.setVisible(false);
+        pageTitle.setText(tr("lock.view.title"));
+        pageSubtitle.setText("");
+        Label hint = new Label("🔒  " + tr("lock.view.hint"));
+        hint.getStyleClass().add("empty-hint");
+        StackPane empty = new StackPane(hint);
+        empty.getStyleClass().add("detail-area");
+        pageHost.setCenter(empty);
     }
 
 
@@ -1592,39 +2297,28 @@ public class MainApp extends Application {
     }
 
 
-    private RadioButton leakModeRadio(ToggleGroup group, String mode, String label) {
-        RadioButton radio = new RadioButton(label);
-        radio.setToggleGroup(group);
-        radio.setUserData(mode);
-        return radio;
-    }
-
-    /** "Última verificação: <data/hora>" no idioma atual, ou "nunca". */
-    private String lastLeakCheckText() {
-        long ts = UserPreferences.loadLastLeakCheckAt();
-        if (ts == 0) {
-            return tr("leakcheck.lastcheck.never");
-        }
-        String formatted = java.time.LocalDateTime
-                .ofInstant(java.time.Instant.ofEpochMilli(ts), java.time.ZoneId.systemDefault())
-                .format(java.time.format.DateTimeFormatter
-                        .ofLocalizedDateTime(java.time.format.FormatStyle.SHORT)
-                        .withLocale(language));
-        return tr("leakcheck.lastcheck", formatted);
-    }
-
     /**
      * Roda a verificação de vazamentos para as credenciais dadas, numa thread
      * separada — a consulta é uma ou mais chamadas de rede e não pode travar a
      * interface. Deduplica por senha: cada senha distinta é consultada uma vez.
-     * O resultado vai só para a barra de status (nada de popup), e o instante
-     * é gravado apenas se a varredura terminar sem erro de rede.
+     * O resultado vai para a barra de status (nada de popup) e, como resumo
+     * (ver LeakCheckSummary), para dentro do cofre — só se a varredura
+     * terminar sem erro de rede. A página Segurança mostra esse resumo.
      */
     private void runLeakCheck(List<PasswordEntry> toCheck) {
         if (toCheck.isEmpty()) {
             setStatus(tr("leakcheck.empty"), false);
             return;
         }
+        // Uma por vez; o ingresso diz se o resultado ainda vale quando chegar
+        // (bloquear o cofre no meio invalida — ver lockVault).
+        long ticket = leakCheckSession.tryStart();
+        if (ticket == LeakCheckSession.NONE) {
+            setStatus(tr("leakcheck.running"), false);
+            return;
+        }
+        leakCheckRunning.set(true);
+        refreshSecurityResult();
         boolean single = toCheck.size() == 1;
         String singleService = single ? toCheck.get(0).getService() : null;
         setStatus(tr("leakcheck.running"), false);
@@ -1648,24 +2342,41 @@ public class MainApp extends Application {
                         lastPrevalence = count;
                     }
                 }
-            } catch (IOException ex) {
+            } catch (IOException | RuntimeException ex) {
                 // Sem internet, API fora do ar, timeout: informa e sai sem
                 // gravar o instante — a próxima abertura tenta de novo.
+                // (RuntimeException também: senão "Verificar agora" ficaria
+                // desabilitado para sempre nesta sessão.)
                 // Tratado como "vault": a exceção pode vir da desserialização
                 // da resposta da HIBP, cujo corpo está ligado a hash de senha,
                 // então só o TIPO da exceção e as frames nossas vão para o log.
                 AppLog.vault("verificação de vazamentos falhou", ex);
-                Platform.runLater(() -> setStatus(tr("leakcheck.offline"), false));
+                Platform.runLater(() -> {
+                    if (finishLeakCheck(ticket)) {
+                        leakLastAttemptFailed = true;
+                        setStatus(tr("leakcheck.offline"), false);
+                        refreshSecurityResult();
+                        if (!formOpen && selectedEntry() != null && "vault".equals(currentNav)) {
+                            renderDetail(selectedEntry());
+                        }
+                    }
+                });
                 return;
             }
 
-            UserPreferences.saveLastLeakCheckAt(System.currentTimeMillis());
+            long checkedAt = System.currentTimeMillis();
+            List<PasswordEntry> pwnedEntries = toCheck.stream().filter(e -> results.get(e) > 0).toList();
 
             List<String> pwned = pwnedServices.stream().distinct().toList();
             long prevalence = lastPrevalence;
             int checkedCount = toCheck.size();
             Platform.runLater(() -> {
+                if (!finishLeakCheck(ticket)) {
+                    return; // o cofre foi bloqueado no meio: resultado de outra sessão
+                }
                 leakCounts.putAll(results);
+                leakCheckedAtThisSession = checkedAt;
+                leakLastAttemptFailed = false;
                 if (!formOpen && selectedEntry() != null && results.containsKey(selectedEntry())) {
                     renderDetail(selectedEntry());
                 }
@@ -1680,18 +2391,26 @@ public class MainApp extends Application {
                     msg = tr("leakcheck.result.found", pwned.size(), String.join(", ", pwned));
                 }
                 setStatus(msg, !pwnedFound);
-                lastLeakResult = msg;
-                lastLeakResultPwned = pwnedFound;
-                if (securityResult != null) {
-                    securityResult.setText(msg);
-                    securityResult.getStyleClass().setAll(pwnedFound ? "security-result-pwned" : "security-result");
-                    securityResult.setVisible(true);
-                    securityResult.setManaged(true);
+                // Mesma sessão (o ingresso confirmou), então storage é o cofre
+                // que foi verificado. Falhar aqui não perde nada importante:
+                // o resultado já está na barra e nos detalhes de cada credencial.
+                try {
+                    storage.saveLeakCheckSummary(LeakCheckSummary.of(checkedAt, checkedCount, pwnedEntries));
+                } catch (IOException | RuntimeException ex) {
+                    AppLog.plain("falha ao gravar o resumo da verificação de vazamentos", ex);
                 }
+                refreshSecurityResult();
             });
         }, "leak-check");
         worker.setDaemon(true);
         worker.start();
+    }
+
+    /** Fecha a verificação do ingresso; true = aplicar o resultado (mesma sessão). */
+    private boolean finishLeakCheck(long ticket) {
+        boolean current = leakCheckSession.finish(ticket);
+        leakCheckRunning.set(leakCheckSession.isRunning());
+        return current;
     }
 
     private String tr(String key) {
@@ -1710,7 +2429,9 @@ public class MainApp extends Application {
      * diferente, e so a frase inteira no arquivo de traducao permite reordenar.
      */
     private String tr(String key, Object... args) {
-        return MessageFormat.format(messages.getString(key), args);
+        // Com o Locale do app (não o do sistema): números saem "24.000.000"
+        // em português/espanhol e "24,000,000" em inglês.
+        return new MessageFormat(messages.getString(key), language).format(args);
     }
 
     private void changeLanguage(String code) {
@@ -1839,6 +2560,28 @@ public class MainApp extends Application {
 
         lengthSpinner = new Spinner<>(4, 64, 14);
         lengthSpinner.setEditable(true);
+
+        excludeAmbiguousCheck = new CheckBox(tr("generator.exclude.ambiguous"));
+        excludeAmbiguousCheck.setTooltip(new Tooltip(tr("generator.exclude.ambiguous.tip")));
+        excludeAmbiguousCheck.setSelected(UserPreferences.loadGeneratorExcludeAmbiguous());
+        excludeAmbiguousCheck.selectedProperty().addListener((o, a, v) -> UserPreferences.saveGeneratorExcludeAmbiguous(v));
+
+        passphraseCheck = new CheckBox(tr("generator.passphrase"));
+        passphraseCheck.setTooltip(new Tooltip(tr("generator.passphrase.tip")));
+        passphraseCheck.setSelected(UserPreferences.loadGeneratorPassphrase());
+        passphraseCheck.selectedProperty().addListener((o, a, v) -> {
+            UserPreferences.saveGeneratorPassphrase(v);
+            generatorModeApplier.run();
+        });
+
+        wordsSpinner = new Spinner<>(PasswordGenerator.MIN_WORDS, PasswordGenerator.MAX_WORDS,
+                UserPreferences.loadGeneratorWords());
+        wordsSpinner.setPrefWidth(70);
+        wordsSpinner.valueProperty().addListener((o, a, v) -> {
+            if (v != null) {
+                UserPreferences.saveGeneratorWords(v);
+            }
+        });
     }
 
     /** Campo de senha (texto/máscara empilhados) + olho + "Gerar senha". */
@@ -1862,15 +2605,36 @@ public class MainApp extends Application {
         return bar;
     }
 
-    /** Opções de geração sempre visíveis (tipos de caractere + tamanho). */
+    /**
+     * Opções de geração sempre visíveis (tipos de caractere + tamanho), mais
+     * "sem ambíguos" e o modo frase-senha. No modo frase-senha, o tamanho dá
+     * lugar ao número de palavras; Maiúsculas/Números continuam valendo
+     * (palavras com inicial maiúscula / um algarismo no fim).
+     */
     private Region generationControlsNode() {
         HBox lengthBox = new HBox(8, new Label(tr("length")), lengthSpinner);
         lengthBox.setAlignment(Pos.CENTER_LEFT);
+        HBox wordsBox = new HBox(8, new Label(tr("generator.words")), wordsSpinner);
+        wordsBox.setAlignment(Pos.CENTER_LEFT);
         // FlowPane: tudo numa linha quando cabe, e quebra pra segunda linha só
         // se a janela ficar estreita — em vez de forçar largura mínima.
         FlowPane options = new FlowPane(16, 6, upperCheck, lowerCheck, numberCheck, symbolCheck, lengthBox);
         options.setAlignment(Pos.CENTER_LEFT);
-        return fieldBlock(tr("options.generation"), options);
+        FlowPane extras = new FlowPane(16, 6, excludeAmbiguousCheck, passphraseCheck, wordsBox);
+        extras.setAlignment(Pos.CENTER_LEFT);
+
+        generatorModeApplier = () -> {
+            boolean phrase = passphraseCheck.isSelected();
+            lengthBox.setVisible(!phrase);
+            lengthBox.setManaged(!phrase);
+            wordsBox.setVisible(phrase);
+            wordsBox.setManaged(phrase);
+            lowerCheck.setDisable(phrase);
+            symbolCheck.setDisable(phrase);
+            excludeAmbiguousCheck.setDisable(phrase);
+        };
+        generatorModeApplier.run();
+        return fieldBlock(tr("options.generation"), new VBox(6, options, extras));
     }
 
     /**
@@ -1904,8 +2668,20 @@ public class MainApp extends Application {
         strengthBar.setProgress(result.fraction());
         // -fx-accent controla a cor de preenchimento padrão de uma ProgressBar.
         strengthBar.setStyle("-fx-accent: " + result.color() + ";");
-        strengthLabel.setText(result.label());
+        strengthLabel.setText(strengthLevelText(result.level()));
         strengthLabel.setStyle("-fx-text-fill: " + result.color() + ";");
+    }
+
+    /** Rótulo traduzido de um nível do PasswordStrengthEvaluator ("" para campo vazio). */
+    private String strengthLevelText(PasswordStrengthEvaluator.Level level) {
+        return switch (level) {
+            case NONE -> "";
+            case VERY_WEAK -> tr("strength.very_weak");
+            case WEAK -> tr("strength.weak");
+            case FAIR -> tr("strength.fair");
+            case STRONG -> tr("strength.strong");
+            case VERY_STRONG -> tr("strength.very_strong");
+        };
     }
 
     /**
@@ -1936,12 +2712,16 @@ public class MainApp extends Application {
 
     private void onGenerate() {
         try {
-            String password = generator.generate(
-                    normalizedPasswordLength(),
-                    upperCheck.isSelected(),
-                    lowerCheck.isSelected(),
-                    numberCheck.isSelected(),
-                    symbolCheck.isSelected());
+            String password = passphraseCheck.isSelected()
+                    ? generator.generatePassphrase(wordsSpinner.getValue(),
+                            upperCheck.isSelected(), numberCheck.isSelected())
+                    : generator.generate(
+                            normalizedPasswordLength(),
+                            upperCheck.isSelected(),
+                            lowerCheck.isSelected(),
+                            numberCheck.isSelected(),
+                            symbolCheck.isSelected(),
+                            excludeAmbiguousCheck.isSelected());
             passwordField.setText(password);
             setPasswordVisible(true); // mostra a senha recém-gerada, pro usuário conferir
             setStatus(tr("status.generated"), true);
@@ -1997,24 +2777,61 @@ public class MainApp extends Application {
                 numberCheck.isSelected(), symbolCheck.isSelected(),
                 normalizedPasswordLength());
 
-        boolean isNewCredential = editingEntry == null;
+        PasswordEntry previousEntry = editingEntry; // null = credencial nova
+        // As mudanças são montadas numa CÓPIA da lista; `entries` (o que a
+        // tela mostra) só muda depois que o cofre foi gravado com sucesso.
+        List<PasswordEntry> replaced = new ArrayList<>();
         if (editingEntry != null) {
-            // Estamos editando: remove o objeto antigo específico da lista.
-            entries.remove(editingEntry);
-            revealedEntries.remove(editingEntry);
+            // Estamos editando: substitui o objeto antigo específico da lista.
+            replaced.add(editingEntry);
         } else {
-            // Não estamos editando: se já existir uma credencial pra esse
-            // mesmo serviço+conta, ela é substituída (evita duplicar linhas).
-            entries.removeIf(existing -> existing.getService().equalsIgnoreCase(service.trim())
-                    && existing.getAccount().equalsIgnoreCase(account.trim()));
+            // Credencial nova com o mesmo serviço+conta de uma já existente
+            // (digitada de novo, ou vinda de "Duplicar"): pergunta antes —
+            // substituir em silêncio apagaria a senha antiga sem aviso.
+            List<PasswordEntry> sameKey = entries.stream()
+                    .filter(existing -> existing.getService().equalsIgnoreCase(service.trim())
+                            && existing.getAccount().equalsIgnoreCase(account.trim()))
+                    .toList();
+            if (!sameKey.isEmpty()) {
+                DuplicateChoice choice = askDuplicateOnSave(service.trim(), account.trim());
+                if (choice == DuplicateChoice.CANCEL) {
+                    return false; // formulário continua aberto, nada foi alterado
+                }
+                if (choice == DuplicateChoice.EDIT_EXISTING) {
+                    // Passa a EDITAR a que já existe, mantendo o que foi
+                    // digitado no formulário; nada é gravado até a pessoa
+                    // revisar e clicar em Salvar (senha em branco = mantém a
+                    // senha atual dela, como em toda edição).
+                    PasswordEntry existing = sameKey.get(0);
+                    editingEntry = existing;
+                    passwordField.setPromptText(tr("prompt.password.edit"));
+                    renderDetail(existing);
+                    refreshVaultLayout();
+                    setStatus(tr("save.dup.editing", existing.getService()), false);
+                    return false;
+                }
+                if (choice == DuplicateChoice.REPLACE) {
+                    replaced.addAll(sameKey);
+                }
+            }
+        }
+        List<PasswordEntry> updated = new ArrayList<>(entries);
+        updated.removeIf(x -> replaced.stream().anyMatch(r -> r == x));
+        updated.add(newEntry);
+        if (!persist(updated)) {
+            return false; // erro já mostrado; lista e formulário ficam como estavam
+        }
+        // Gravou: agora sim aplica na lista da tela.
+        for (PasswordEntry old : replaced) {
+            entries.remove(old);
+            revealedEntries.remove(old);
         }
         entries.add(newEntry);
-        storage.saveAll(entries); // reescreve o arquivo .txt inteiro com a lista atualizada
 
-        // Só credenciais NOVAS entram na contagem dos 30 dias do lembrete de
-        // backup (ver checkBackupReminder) — editar uma senha já existente
-        // não conta como "algo novo para proteger" para efeito deste aviso.
-        if (isNewCredential) {
+        // Lembrete de backup (ver checkBackupReminder): credencial nova ou
+        // senha trocada = existe uma senha que o último backup não tem.
+        // Mudar só nome/conta/URL/notas não conta (regra em BackupPolicy).
+        if (BackupPolicy.savedCredentialNeedsBackup(previousEntry, newEntry)) {
             UserPreferences.markBackupPendingIfNeeded();
         }
 
@@ -2136,17 +2953,69 @@ public class MainApp extends Application {
             return; // usuário fechou a janela de "salvar como"
         }
 
+        Path file = destino.toPath();
         try {
-            storage.exportEncryptedCopy(destino.toPath());
+            // Grava o arquivo, confere lendo de volta e SÓ ENTÃO registra no
+            // cofre (ver PasswordStorage.createBackup). Falha = nada muda.
+            storage.createBackup(file, System.currentTimeMillis());
             // Zera o lembrete dos 30 dias (ver checkBackupReminder): a partir
             // de agora, o conteúdo do cofre existe fora desta máquina.
             UserPreferences.saveLastBackupAt(System.currentTimeMillis());
+            refreshBackupPageIfShown();
             setStatus(tr("status.backup.success", destino.getName()), true);
+            showBackupCreated(file, false);
+        } catch (PasswordStorage.BackupNotRecordedException e) {
+            // O arquivo existe e confere, mas o cofre não guardou o registro:
+            // a página continua mostrando o estado de antes (não diz "em dia").
+            AppLog.plain("backup criado, mas o registro no cofre falhou", e);
+            showBackupCreated(file, true);
         } catch (IOException e) {
             // Pendrive removido no meio, pasta sem permissão de escrita, disco
-            // cheio... nada disso pode derrubar o app.
-            AppLog.plain("falha ao exportar o backup do cofre", e);
+            // cheio... nada disso pode derrubar o app, nem marcar como feito.
+            AppLog.plain("falha ao criar o backup do cofre", e);
             showError(tr("error.backup.failed", e.getMessage()));
+        }
+    }
+
+    private void refreshBackupPageIfShown() {
+        if ("backup".equals(currentNav)) {
+            showNav("backup");
+        }
+    }
+
+    /**
+     * Confirmação depois de criar o backup: nome do arquivo, pasta e a
+     * conferência que foi feita de verdade (o arquivo foi lido de volta e é
+     * idêntico ao gerado). "Abrir pasta" abre o Explorer na pasta do backup.
+     */
+    private void showBackupCreated(Path file, boolean notRecorded) {
+        Alert alert = new Alert(notRecorded ? Alert.AlertType.WARNING : Alert.AlertType.INFORMATION);
+        alert.setTitle(tr("backup.created.title"));
+        alert.setHeaderText(tr(notRecorded ? "backup.created.unrecorded.header" : "backup.created.header"));
+        Path folder = file.toAbsolutePath().getParent();
+        String body = tr("backup.created.body", file.getFileName().toString(), folder == null ? "" : folder.toString())
+                + "\n\n" + tr("backup.created.verified")
+                + (notRecorded ? "\n\n" + tr("backup.created.unrecorded.body") : "");
+        setWrappingContent(alert, body);
+        ((Label) alert.getDialogPane().getContent()).setMaxWidth(440);
+        applyTheme(alert.getDialogPane());
+        loadDialogIcon(alert);
+        ButtonType openFolder = new ButtonType(tr("backup.created.open.folder"), ButtonBar.ButtonData.LEFT);
+        ButtonType ok = new ButtonType(tr("button.close"), ButtonBar.ButtonData.OK_DONE);
+        boolean canOpen = folder != null && java.awt.Desktop.isDesktopSupported()
+                && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN);
+        if (canOpen) {
+            alert.getButtonTypes().setAll(openFolder, ok);
+        } else {
+            alert.getButtonTypes().setAll(ok);
+        }
+        if (alert.showAndWait().orElse(ok) == openFolder) {
+            try {
+                java.awt.Desktop.getDesktop().open(folder.toFile());
+            } catch (IOException | RuntimeException ex) {
+                AppLog.plain("falha ao abrir a pasta do backup", ex);
+                setStatus(tr("backup.created.open.failed"), false);
+            }
         }
     }
 
@@ -2171,12 +3040,20 @@ public class MainApp extends Application {
             return; // usuário fechou a janela de "abrir"
         }
 
-        if (askRestorePassword(arquivo)) {
-            // O storage e a lista de credenciais já foram trocados dentro do
-            // diálogo (ver askRestorePassword) — aqui só falta atualizar a
-            // tela com o resultado.
-            if ("vault".equals(currentNav)) {
-                showNav("vault");
+        PasswordStorage restaurado = askRestorePassword(arquivo, true);
+        if (restaurado != null) {
+            storage = restaurado;
+            entries.setAll(restaurado.loadAll());
+            // As credenciais antigas (reveladas nesta sessão) não existem
+            // mais como objetos na lista nova — IdentityHashMap nunca ia
+            // "confundir" um objeto diferente com outro, mas não faz
+            // sentido guardar referências a algo que já foi substituído.
+            revealedEntries.clear();
+            leakCounts.clear();
+            leakCheckedAtThisSession = 0;
+            leakLastAttemptFailed = false;
+            if ("vault".equals(currentNav) || "backup".equals(currentNav)) {
+                showNav(currentNav); // o estado do backup é o do cofre restaurado
             }
             setStatus(tr("status.restore.success", arquivo.getName()), true);
         }
@@ -2184,14 +3061,19 @@ public class MainApp extends Application {
 
     /**
      * Janela "digite a senha mestre do backup". Se a senha abrir o arquivo,
-     * já EXECUTA a restauração ali dentro (troca storage, recarrega entries,
-     * zera o lembrete de backup) e devolve true.
+     * já EXECUTA a restauração ali dentro (grava o vault.dat e zera o
+     * lembrete de backup) e devolve o cofre restaurado; null se não
+     * restaurou. Quem chama decide o que fazer com a tela (trocar a lista
+     * atual, ou seguir para a interface na primeira execução).
+     *
+     * confirmReplace=false na primeira execução: não há cofre atual para
+     * substituir, então não faz sentido perguntar "substituir as N atuais?".
      *
      * Pede confirmação por dentro do próprio cabeçalho do diálogo (menciona
      * o nome do arquivo e o que vai acontecer), em vez de um segundo popup de
      * "tem certeza?" separado — menos cliques, mesma clareza.
      */
-    private boolean askRestorePassword(File backupFile) {
+    private PasswordStorage askRestorePassword(File backupFile, boolean confirmReplace) {
         Dialog<ButtonType> dialog = new Dialog<>();
         dialog.setTitle(tr("restore.title"));
         dialog.setHeaderText(tr("restore.header", backupFile.getName()));
@@ -2211,18 +3093,20 @@ public class MainApp extends Application {
 
         Node okButton = dialog.getDialogPane().lookupButton(okType);
         field.setOnAction(e -> ((Button) okButton).fire()); // Enter confirma
+        PasswordStorage[] restored = {null};
         okButton.addEventFilter(ActionEvent.ACTION, event -> {
             char[] typed = field.getText().toCharArray();
             try {
-                PasswordStorage restaurado = PasswordStorage.restoreFromBackup(backupFile.toPath(), typed);
-
-                storage = restaurado;
-                entries.setAll(restaurado.loadAll());
-                // As credenciais antigas (reveladas nesta sessão) não existem
-                // mais como objetos na lista nova — IdentityHashMap nunca ia
-                // "confundir" um objeto diferente com outro, mas não faz
-                // sentido guardar referências a algo que já foi substituído.
-                revealedEntries.clear();
+                // 1) Confere o backup INTEIRO (senha + conteúdo + cada
+                //    credencial) sem gravar nada.
+                PasswordStorage.BackupCheck checked = PasswordStorage.inspectBackup(backupFile.toPath(), typed);
+                // 2) Só agora, sabendo quantas credenciais ele tem, pede a
+                //    confirmação — o cofre atual ainda está intocado.
+                if (confirmReplace && !confirmRestore(backupFile.getName(), checked.entryCount())) {
+                    return; // desistiu: a janela fecha sem restaurar nada
+                }
+                // 3) Grava (temporário + move; volta ao anterior se falhar).
+                restored[0] = PasswordStorage.restoreFromBackup(checked, typed);
 
                 UserPreferences.saveLastBackupAt(System.currentTimeMillis());
             } catch (VaultCrypto.WrongPasswordException e) {
@@ -2238,13 +3122,36 @@ public class MainApp extends Application {
                 AppLog.plain("falha de IO ao restaurar backup", e);
                 error.setText(tr("error.restore.failed", e.getMessage()));
                 event.consume();
+            } catch (PasswordStorage.VaultFileException e) {
+                // Backup truncado/corrompido/de versão mais nova: o cofre
+                // atual não foi tocado.
+                AppLog.vault("backup selecionado não é um cofre legível", e);
+                error.setText(e.reason() == PasswordStorage.VaultFileException.Reason.IO
+                        ? tr("error.restore.failed", e.getMessage())
+                        : tr("error.restore.corrupt"));
+                event.consume();
             } finally {
                 java.util.Arrays.fill(typed, '\0');
             }
         });
 
         Optional<ButtonType> result = dialog.showAndWait();
-        return result.isPresent() && result.get() == okType;
+        return result.isPresent() && result.get() == okType ? restored[0] : null;
+    }
+
+    /** "Este backup tem N credenciais; substituir o cofre atual (M)?" */
+    private boolean confirmRestore(String fileName, int backupCount) {
+        Alert alert = new Alert(Alert.AlertType.CONFIRMATION);
+        alert.setTitle(tr("restore.title"));
+        alert.setHeaderText(tr(backupCount == 1 ? "restore.confirm.header.one" : "restore.confirm.header.other",
+                fileName, backupCount));
+        setWrappingContent(alert, tr("restore.confirm.content", entries.size()));
+        applyTheme(alert.getDialogPane());
+        loadDialogIcon(alert);
+        ButtonType okType = new ButtonType(tr("button.restore"), ButtonBar.ButtonData.OK_DONE);
+        ButtonType cancelType = new ButtonType(tr("button.cancel"), ButtonBar.ButtonData.CANCEL_CLOSE);
+        alert.getButtonTypes().setAll(okType, cancelType);
+        return alert.showAndWait().orElse(cancelType) == okType;
     }
 
     // ------------------------------------------------------------------
@@ -2395,8 +3302,10 @@ public class MainApp extends Application {
         VaultImporter.Result built = VaultImporter.build(dataRows, mapping, accFallback, headers);
 
         String mode = (String) dedupe.getSelectedToggle().getUserData();
+        // Trabalha numa cópia: `entries` só muda se o cofre for gravado.
+        List<PasswordEntry> updated = new ArrayList<>(entries);
         Set<String> keys = new HashSet<>();
-        for (PasswordEntry e : entries) {
+        for (PasswordEntry e : updated) {
             keys.add(dedupeKey(e));
         }
         int added = 0;
@@ -2409,17 +3318,24 @@ public class MainApp extends Application {
                 continue;
             }
             if (dup && "replace".equals(mode)) {
-                entries.removeIf(x -> dedupeKey(x).equals(k));
-                revealedEntries.removeIf(x -> dedupeKey(x).equals(k));
+                updated.removeIf(x -> dedupeKey(x).equals(k));
             }
-            entries.add(e);
+            updated.add(e);
             keys.add(k);
             added++;
         }
         if (added > 0) {
-            storage.saveAll(entries);
+            if (!persist(updated)) {
+                return; // nada importado: lista e cofre continuam como antes
+            }
+            entries.setAll(updated);
+            revealedEntries.removeIf(x -> updated.stream().noneMatch(u -> u == x));
+        }
+        if (BackupPolicy.importNeedsBackup(added)) {
+            UserPreferences.markBackupPendingIfNeeded(); // ver checkBackupReminder
         }
         AppLog.plain("importadas " + added + " credenciais de arquivo CSV");
+        refreshBackupPageIfShown(); // a importação muda o estado "há alterações"
         setStatus(tr("import.result", added, skippedDup, built.skippedNoPassword()), true);
         offerToShred(file.toPath());
     }
@@ -2465,7 +3381,7 @@ public class MainApp extends Application {
     }
 
     private static String dedupeKey(PasswordEntry e) {
-        return (e.getService() + " " + e.getAccount()).toLowerCase(Locale.ROOT).strip();
+        return (e.getService() + "\u0000" + e.getAccount()).toLowerCase(Locale.ROOT).strip();
     }
 
     /** Detecta BOM (UTF-8 / UTF-16 LE / BE) e decodifica; senão, assume UTF-8. */
@@ -2537,9 +3453,13 @@ public class MainApp extends Application {
         if (!confirmDelete(selected)) {
             return;
         }
+        List<PasswordEntry> updated = new ArrayList<>(entries);
+        updated.removeIf(x -> x == selected);
+        if (!persist(updated)) {
+            return; // não gravou: a credencial continua na lista e no cofre
+        }
         entries.remove(selected);
         revealedEntries.remove(selected);
-        storage.saveAll(entries);
         setStatus(tr("status.removed"), true);
         formOpen = false;
         editingEntry = null;
@@ -2629,8 +3549,14 @@ public class MainApp extends Application {
      * outra coisa.
      */
     private void copyToClipboard(String value) {
-        // Cópia de SENHA: mensagem de senha copiada e limpeza automática em 5 min.
-        copyToClipboard(value, tr("status.copied"), true);
+        // Cópia de SENHA: mensagem com o prazo e limpeza automática (ver
+        // scheduleClipboardClear); fica fora do histórico do Windows.
+        copyToClipboard(value, tr("status.copied", clipboardDelayText(UserPreferences.loadClipboardClearSeconds())), true);
+    }
+
+    /** "30 s" / "1 min" / "2 min" / "5 min" no idioma atual. */
+    private String clipboardDelayText(int seconds) {
+        return seconds < 60 ? tr("clipboard.seconds", seconds) : tr("clipboard.minutes", seconds / 60);
     }
 
     /**
@@ -2639,12 +3565,13 @@ public class MainApp extends Application {
      * área de transferência deve ser limpa depois.
      *
      * O login (e-mail/usuário) usa autoClear=false: é um identificador, não um
-     * segredo, então apagá-lo do Ctrl+V depois de 5 minutos só surpreenderia
-     * o usuário. Só a senha passa pelo scheduleClipboardClear.
+     * segredo, então apagá-lo do Ctrl+V depois de alguns minutos só
+     * surpreenderia o usuário. Só a senha passa pelo scheduleClipboardClear
+     * (e só ela é marcada como fora do histórico — ver writeToClipboard).
      */
     private void copyToClipboard(String value, String successMessage, boolean autoClear) {
         Platform.runLater(() -> {
-            if (writeToClipboard(value)) {
+            if (writeToClipboard(value, autoClear)) {
                 setStatus(successMessage, true);
                 if (autoClear) {
                     scheduleClipboardClear(value);
@@ -2655,7 +3582,7 @@ public class MainApp extends Application {
             // (um gerenciador de área de transferência, por exemplo) estava
             // segurando o clipboard no primeiro tento.
             Platform.runLater(() -> {
-                if (writeToClipboard(value)) {
+                if (writeToClipboard(value, autoClear)) {
                     setStatus(successMessage, true);
                     if (autoClear) {
                         scheduleClipboardClear(value);
@@ -2668,8 +3595,9 @@ public class MainApp extends Application {
     }
 
     /**
-     * Agenda a limpeza da área de transferência 5 minutos depois de uma
-     * cópia bem-sucedida — proteção contra alguém colar a senha muito tempo
+     * Agenda a limpeza da área de transferência no prazo escolhido em
+     * Configurações (30 s a 5 min; padrão 1 min) depois de uma cópia
+     * bem-sucedida — proteção contra alguém colar a senha muito tempo
      * depois, num programa qualquer, sem querer (ou sem lembrar que ela ainda
      * estava lá).
      *
@@ -2677,9 +3605,11 @@ public class MainApp extends Application {
      * uma segunda senha reinicia a contagem para ELA, em vez de acumular
      * vários temporizadores tentando limpar valores diferentes.
      *
-     * Ao final dos 5 minutos, só limpa se a área de transferência AINDA tiver
-     * exatamente esse valor — se o usuário já copiou outra coisa nesse meio
-     * tempo (mesmo algo de fora do app), essa cópia alheia não é apagada.
+     * Ao final do prazo, só limpa se a área de transferência AINDA tiver
+     * exatamente esse valor (ClipboardGuard) — se o usuário já copiou outra
+     * coisa nesse meio tempo (mesmo algo de fora do app), essa cópia alheia
+     * não é apagada. O temporizador morre com o processo, por isso a mesma
+     * limpeza roda também ao bloquear (lockVault) e ao sair (stop).
      *
      * IMPORTANTE (limite desta proteção): isso só cobre cópias feitas pelo
      * botão "Copiar senha" deste app. Selecionar o texto no campo de senha e
@@ -2690,21 +3620,62 @@ public class MainApp extends Application {
         if (clipboardClearTimer != null) {
             clipboardClearTimer.stop();
         }
-        clipboardClearTimer = new PauseTransition(Duration.minutes(5));
-        clipboardClearTimer.setOnFinished(e -> {
-            Clipboard clipboard = Clipboard.getSystemClipboard();
-            if (value.equals(clipboard.getString())) {
-                clipboard.clear();
-            }
-        });
+        clipboardGuard.remember(value);
+        clipboardClearTimer = new PauseTransition(Duration.seconds(UserPreferences.loadClipboardClearSeconds()));
+        clipboardClearTimer.setOnFinished(e -> clearClipboardIfOurs());
         clipboardClearTimer.play();
     }
 
+    /** Apaga a área de transferência só se ela ainda tem a senha que o app copiou. */
+    private void clearClipboardIfOurs() {
+        if (clipboardClearTimer != null) {
+            clipboardClearTimer.stop();
+        }
+        if (!clipboardGuard.isHoldingCopy()) {
+            return;
+        }
+        try {
+            Clipboard clipboard = Clipboard.getSystemClipboard();
+            if (clipboardGuard.shouldClear(clipboard.getString())) {
+                clipboard.clear();
+            }
+        } catch (RuntimeException e) {
+            // Área de transferência travada por outro programa: não há o que
+            // fazer, e isso não pode impedir o bloqueio nem o encerramento.
+            AppLog.plain("falha ao limpar a área de transferência", e);
+        }
+        clipboardGuard.forget();
+    }
+
+    /**
+     * Formatos especiais do Windows que pedem para o histórico (Win+V), a
+     * sincronização na nuvem e monitores de área de transferência ignorarem
+     * esta cópia. O JavaFX grava um formato desconhecido com o próprio nome
+     * (RegisterClipboardFormat) e um ByteBuffer como bytes crus — 4 bytes
+     * zero = DWORD 0 = "não incluir". Sem código nativo. Programas que não
+     * respeitam esses formatos podem guardar a cópia mesmo assim (o texto de
+     * ajuda em Configurações avisa).
+     */
+    private static final List<String> WINDOWS_NO_HISTORY_FORMATS = List.of(
+            "ExcludeClipboardContentFromMonitorProcessing",
+            "CanIncludeInClipboardHistory",
+            "CanUploadToCloudClipboard");
+
+    private static javafx.scene.input.DataFormat dataFormat(String id) {
+        javafx.scene.input.DataFormat existing = javafx.scene.input.DataFormat.lookupMimeType(id);
+        return existing != null ? existing : new javafx.scene.input.DataFormat(id);
+    }
+
     /** Faz a escrita em si e devolve true só se a área de transferência realmente ficou com o texto. */
-    private boolean writeToClipboard(String value) {
+    private boolean writeToClipboard(String value, boolean keepOutOfHistory) {
         Clipboard clipboard = Clipboard.getSystemClipboard();
         ClipboardContent content = new ClipboardContent();
         content.putString(value);
+        if (keepOutOfHistory && System.getProperty("os.name", "").startsWith("Windows")) {
+            for (String id : WINDOWS_NO_HISTORY_FORMATS) {
+                content.put(dataFormat(id), java.nio.ByteBuffer.wrap(new byte[4]));
+            }
+        }
         try {
             clipboard.setContent(content);
         } catch (RuntimeException e) {
@@ -2790,6 +3761,76 @@ public class MainApp extends Application {
     }
 
     /**
+     * Grava a lista no cofre. Se a gravação falhar, mostra o erro traduzido e
+     * devolve false — o PasswordStorage garante que nem o arquivo nem o que
+     * ele tem em memória mudaram, então basta o chamador não aplicar a
+     * mudança em `entries`.
+     */
+    private boolean persist(List<PasswordEntry> updated) {
+        try {
+            storage.saveAll(updated);
+            return true;
+        } catch (IOException | RuntimeException e) {
+            AppLog.plain("falha ao gravar o cofre; nenhuma alteração aplicada", e);
+            showError(tr("error.save.failed", String.valueOf(e.getMessage())));
+            return false;
+        }
+    }
+
+    private enum DuplicateChoice { EDIT_EXISTING, REPLACE, KEEP_BOTH, CANCEL }
+
+    /** Já existe serviço+conta igual: substituir, manter as duas ou cancelar? */
+    private DuplicateChoice askDuplicateOnSave(String service, String account) {
+        Alert alert = new Alert(Alert.AlertType.CONFIRMATION);
+        alert.setTitle(tr("save.dup.title"));
+        alert.setHeaderText(tr("save.dup.header", service, account));
+        setWrappingContent(alert, tr("save.dup.content"));
+        applyTheme(alert.getDialogPane());
+        loadDialogIcon(alert);
+        ButtonType editType = new ButtonType(tr("save.dup.edit"), ButtonBar.ButtonData.OK_DONE);
+        ButtonType replaceType = new ButtonType(tr("save.dup.replace"), ButtonBar.ButtonData.OTHER);
+        ButtonType keepType = new ButtonType(tr("save.dup.keep"), ButtonBar.ButtonData.OTHER);
+        ButtonType cancelType = new ButtonType(tr("button.cancel"), ButtonBar.ButtonData.CANCEL_CLOSE);
+        alert.getButtonTypes().setAll(editType, replaceType, keepType, cancelType);
+        ButtonType answer = alert.showAndWait().orElse(cancelType);
+        if (answer == editType) {
+            return DuplicateChoice.EDIT_EXISTING;
+        }
+        if (answer == replaceType) {
+            return DuplicateChoice.REPLACE;
+        }
+        return answer == keepType ? DuplicateChoice.KEEP_BOTH : DuplicateChoice.CANCEL;
+    }
+
+    /**
+     * Pega a trava de instância única da pasta do cofre. Mantida num campo
+     * estático até o processo terminar (o sistema operacional solta sozinho).
+     * Devolve false se outra instância já está aberta — depois de avisar.
+     */
+    private boolean acquireInstanceLock() {
+        try {
+            instanceLock = VaultLock.tryAcquire(PasswordStorage.defaultDirectory());
+        } catch (IOException e) {
+            // Não deu nem para criar o arquivo de trava (pasta sem permissão?).
+            // Segue sem trava: impedir o acesso ao cofre seria pior, e um
+            // problema real de gravação aparece depois, no salvar, com aviso.
+            AppLog.plain("não foi possível criar a trava de instância única", e);
+            return true;
+        }
+        if (instanceLock != null) {
+            return true;
+        }
+        Alert alert = new Alert(Alert.AlertType.WARNING);
+        alert.setTitle(APP_NAME);
+        alert.setHeaderText(tr("instance.running.header"));
+        setWrappingContent(alert, tr("instance.running.content"));
+        applyTheme(alert.getDialogPane());
+        loadDialogIcon(alert);
+        alert.showAndWait();
+        return false;
+    }
+
+    /**
      * Prepara o cofre antes da tela principal aparecer. Existem três caminhos:
      *
      * 1. PRIMEIRA EXECUÇÃO (não há senha mestre cadastrada):
@@ -2828,6 +3869,7 @@ public class MainApp extends Application {
             if (!unlockExistingVault()) {
                 return false;
             }
+            warnIfOpenedFromBackup();
             // O master.key não é mais usado para nada. Enquanto existisse, ele
             // seria o elo fraco: um atacante atacaria o hash dele (PBKDF2) em
             // vez do cofre (Argon2id), e descobrir a senha por ali abriria o
@@ -2848,18 +3890,90 @@ public class MainApp extends Application {
                 return false;
             }
             // createNew() importa o passwords.txt e apaga o arquivo antigo.
-            storage = PasswordStorage.createNew(password.toCharArray());
+            if (!createVault(password)) {
+                return false;
+            }
             masterPasswordService.deleteKeyFile();
             return offerRecoveryPhraseOnCreation();
         }
 
-        // Caminho 3: primeira execução nesta máquina.
-        String newPassword = askNewMasterPassword();
-        if (newPassword == null) {
+        // Caminho 3: primeira execução nesta máquina. Além de criar uma
+        // senha mestre, dá para começar de um backup (.rvkv) — computador
+        // novo, Windows reinstalado. Desistir da restauração volta para cá.
+        while (true) {
+            boolean[] wantsRestore = {false};
+            String newPassword = askNewMasterPassword(wantsRestore);
+            if (wantsRestore[0]) {
+                if (restoreOnFirstRun()) {
+                    return true;
+                }
+                continue;
+            }
+            if (newPassword == null) {
+                return false;
+            }
+            if (!createVault(newPassword)) {
+                return false;
+            }
+            return offerRecoveryPhraseOnCreation();
+        }
+    }
+
+    /**
+     * "Restaurar de um backup" na primeira execução: escolhe o .rvkv, confere
+     * com a senha mestre DO BACKUP e grava como o cofre desta máquina
+     * (PasswordStorage.restoreFromBackup — com a pasta vazia não há nada a
+     * preservar; se falhar, nenhum vault.dat fica para trás). Devolve true se
+     * o cofre ficou pronto; false se a pessoa desistiu (volta à tela inicial).
+     */
+    private boolean restoreOnFirstRun() {
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle(tr("restore.chooser.title"));
+        chooser.getExtensionFilters().add(
+                new FileChooser.ExtensionFilter(tr("backup.chooser.filter"), "*.rvkv"));
+        File arquivo = chooser.showOpenDialog(null); // a janela principal ainda não existe
+        if (arquivo == null) {
             return false;
         }
-        storage = PasswordStorage.createNew(newPassword.toCharArray());
-        return offerRecoveryPhraseOnCreation();
+        PasswordStorage restaurado = askRestorePassword(arquivo, false);
+        if (restaurado == null) {
+            return false;
+        }
+        storage = restaurado;
+        AppLog.plain("cofre criado a partir de um backup na primeira execução");
+        // Mesmo tratamento do caminho normal: se esta máquina nunca ofereceu
+        // a frase de recuperação e o backup não tem uma, oferece agora.
+        offerRecoveryPhraseRetrofitIfNeeded();
+        return true;
+    }
+
+    /**
+     * Cria o cofre (createNew) e trata as falhas com mensagem traduzida. Se o
+     * passwords.txt antigo não puder ser lido, NADA é criado e ele fica
+     * intacto no disco — o app encerra para a pessoa poder resolver (ou
+     * mover o arquivo) antes de tentar de novo, sem perder as credenciais.
+     */
+    private boolean createVault(String password) {
+        try {
+            storage = PasswordStorage.createNew(password.toCharArray());
+            return true;
+        } catch (PasswordStorage.LegacyImportException e) {
+            AppLog.plain("passwords.txt antigo não pôde ser lido; mantido intacto", e);
+            showError(tr("error.legacy.import", e.file().toString(), String.valueOf(e.getMessage())));
+        } catch (IOException | RuntimeException e) {
+            AppLog.plain("falha ao criar o cofre", e);
+            showError(tr("error.vault.create", String.valueOf(e.getMessage())));
+        }
+        return false;
+    }
+
+    /** Texto traduzido para um cofre que existe mas não pôde ser lido. */
+    private String vaultFileErrorText(PasswordStorage.VaultFileException e) {
+        return switch (e.reason()) {
+            case NEWER_VERSION -> tr("error.vault.newer");
+            case IO -> tr("error.vault.io", String.valueOf(e.getMessage()));
+            default -> tr("error.vault.corrupt");
+        };
     }
 
     /**
@@ -2909,10 +4023,86 @@ public class MainApp extends Application {
      * prestar atenção e clica assim que libera) — a caixinha força um gesto
      * deliberado, não só esperar.
      *
-     * Devolve true se a pessoa concluiu (apertou "Continuar"); false se
-     * fechou a janela (X) sem concluir.
+     * Depois de "Continuar", pede {@value RecoveryPhraseQuiz#QUESTIONS}
+     * palavras de posições sorteadas (askRecoveryWords): marcar a caixinha
+     * sem ter guardado é fácil; acertar palavras sorteadas, não. Errou ou
+     * quer conferir? "Ver a frase de novo" volta para esta tela.
+     *
+     * Devolve true se a pessoa concluiu (frase + palavras conferidas); false
+     * se fechou a tela da frase (X) sem concluir.
      */
     private boolean showRecoveryPhraseScreen(List<String> words) {
+        while (true) {
+            if (!showRecoveryPhraseOnce(words)) {
+                return false;
+            }
+            if (askRecoveryWords(words)) {
+                return true;
+            }
+        }
+    }
+
+    /**
+     * Pede as palavras de {@value RecoveryPhraseQuiz#QUESTIONS} posições
+     * sorteadas da frase. true = conferiu; false = a pessoa pediu para ver a
+     * frase de novo (botão ou X).
+     */
+    private boolean askRecoveryWords(List<String> words) {
+        List<Integer> positions = RecoveryPhraseQuiz.pickPositions(
+                words.size(), RecoveryPhraseQuiz.QUESTIONS, new java.security.SecureRandom());
+
+        Dialog<ButtonType> dialog = new Dialog<>();
+        dialog.setTitle(APP_NAME + " - " + tr("recovery.create.title"));
+        dialog.setHeaderText(tr("recovery.quiz.header"));
+        applyTheme(dialog.getDialogPane());
+        loadDialogIcon(dialog);
+
+        GridPane grid = new GridPane();
+        grid.setHgap(12);
+        grid.setVgap(8);
+        List<TextField> fields = new ArrayList<>();
+        for (int i = 0; i < positions.size(); i++) {
+            Label label = new Label(tr("recovery.quiz.word", positions.get(i) + 1));
+            TextField field = new TextField();
+            fields.add(field);
+            grid.add(label, 0, i);
+            grid.add(field, 1, i);
+        }
+        Label error = new Label();
+        error.getStyleClass().add("error-label");
+        error.setWrapText(true);
+        error.setMaxWidth(380);
+        dialog.getDialogPane().setContent(new VBox(10, grid, error));
+
+        ButtonType confirmType = new ButtonType(tr("recovery.quiz.confirm"), ButtonBar.ButtonData.OK_DONE);
+        ButtonType backType = new ButtonType(tr("recovery.quiz.back"), ButtonBar.ButtonData.CANCEL_CLOSE);
+        dialog.getDialogPane().getButtonTypes().addAll(confirmType, backType);
+        Node confirmButton = dialog.getDialogPane().lookupButton(confirmType);
+        for (int i = 0; i < fields.size(); i++) {
+            Node next = i + 1 < fields.size() ? fields.get(i + 1) : null;
+            fields.get(i).setOnAction(e -> {
+                if (next != null) {
+                    next.requestFocus();
+                } else {
+                    ((Button) confirmButton).fire();
+                }
+            });
+        }
+        confirmButton.addEventFilter(ActionEvent.ACTION, event -> {
+            List<String> typed = fields.stream().map(TextField::getText).toList();
+            if (!RecoveryPhraseQuiz.check(words, positions, typed)) {
+                error.setText(tr("recovery.quiz.wrong"));
+                event.consume();
+            }
+        });
+        Platform.runLater(() -> fields.get(0).requestFocus());
+
+        Optional<ButtonType> result = dialog.showAndWait();
+        return result.isPresent() && result.get() == confirmType;
+    }
+
+    /** A tela da frase em si (5 s + caixinha). true = "Continuar"; false = fechou. */
+    private boolean showRecoveryPhraseOnce(List<String> words) {
         Dialog<ButtonType> dialog = new Dialog<>();
         dialog.setTitle(APP_NAME + " - " + tr("recovery.create.title"));
         dialog.setHeaderText(tr("recovery.create.title"));
@@ -3099,6 +4289,10 @@ public class MainApp extends Application {
                 recoveredHolder[0] = PasswordStorage.unlockWithRecoveryPhrase(typedWords);
             } catch (VaultCrypto.WrongPasswordException e) {
                 error.setText(tr("recovery.unlock.wrong"));
+                event.consume();
+            } catch (PasswordStorage.VaultFileException e) {
+                AppLog.vault("cofre não pôde ser lido na recuperação", e);
+                error.setText(vaultFileErrorText(e));
                 event.consume();
             }
         });
@@ -3325,6 +4519,13 @@ public class MainApp extends Application {
                 field.clear();
                 atualizarEstado.run();
                 event.consume(); // cancela o clique: a janela continua aberta
+            } catch (PasswordStorage.VaultFileException e) {
+                // Arquivo danificado/ilegível — não é tentativa de senha, então
+                // não conta no limite de tentativas. A janela fica aberta (dá
+                // para usar a frase de recuperação ou fechar o app).
+                AppLog.vault("cofre não pôde ser lido no desbloqueio", e);
+                error.setText(vaultFileErrorText(e));
+                event.consume();
             } finally {
                 java.util.Arrays.fill(typed, '\0');
             }
@@ -3344,6 +4545,15 @@ public class MainApp extends Application {
      * escolhida, ou null se o usuário fechar a janela sem cadastrar.
      */
     private String askNewMasterPassword() {
+        return askNewMasterPassword(null);
+    }
+
+    /**
+     * restoreRequested != null: primeira execução — mostra também o botão
+     * "Restaurar de um backup"; clicar nele fecha a janela, devolve null e
+     * marca restoreRequested[0] = true.
+     */
+    private String askNewMasterPassword(boolean[] restoreRequested) {
         // Dialog<String> é uma janela modal (trava o resto do app até fechar)
         // que devolve um valor do tipo String quando o usuário confirma.
         Dialog<String> dialog = new Dialog<>();
@@ -3358,11 +4568,25 @@ public class MainApp extends Application {
         pass2.setPromptText(tr("prompt.master.confirm"));
         Label error = new Label();
         error.getStyleClass().add("error-label");
-        VBox content = new VBox(10, pass1, pass2, error);
+        error.setWrapText(true);
+        error.setMaxWidth(380);
+        VBox content = new VBox(10, pass1, masterStrengthMeter(pass1), pass2, error);
         dialog.getDialogPane().setContent(content);
 
         ButtonType okType = new ButtonType(tr("button.register"), ButtonBar.ButtonData.OK_DONE);
         dialog.getDialogPane().getButtonTypes().add(okType);
+        ButtonType restoreType = new ButtonType(tr("setup.restore"), ButtonBar.ButtonData.LEFT);
+        if (restoreRequested != null) {
+            // Com dois botões, o X só fecha se houver um de "cancelar" (regra
+            // do Dialog do JavaFX); sem ele, a janela inicial não fecharia.
+            dialog.getDialogPane().getButtonTypes().addAll(restoreType,
+                    new ButtonType(tr("button.cancel"), ButtonBar.ButtonData.CANCEL_CLOSE));
+            Label restoreHint = new Label(tr("setup.restore.hint"));
+            restoreHint.setWrapText(true);
+            restoreHint.setMaxWidth(380);
+            restoreHint.getStyleClass().add("field-help");
+            content.getChildren().add(restoreHint);
+        }
 
         // Enter na 1ª senha vai para a confirmação; Enter na confirmação
         // dispara "Cadastrar".
@@ -3378,8 +4602,9 @@ public class MainApp extends Application {
         okButton.addEventFilter(ActionEvent.ACTION, event -> {
             String p1 = pass1.getText();
             String p2 = pass2.getText();
-            if (p1 == null || p1.isBlank()) {
-                error.setText(tr("error.master.empty"));
+            String problem = masterPolicyProblem(p1);
+            if (problem != null) {
+                error.setText(problem);
                 event.consume();
             } else if (!p1.equals(p2)) {
                 error.setText(tr("error.master.mismatch"));
@@ -3389,9 +4614,160 @@ public class MainApp extends Application {
 
         // resultConverter decide o que o showAndWait() vai devolver quando a
         // janela fechar, dependendo de qual botão foi clicado.
-        dialog.setResultConverter(bt -> bt == okType ? pass1.getText() : null);
+        dialog.setResultConverter(bt -> {
+            if (bt == restoreType && restoreRequested != null) {
+                restoreRequested[0] = true;
+            }
+            return bt == okType ? pass1.getText() : null;
+        });
         Optional<String> result = dialog.showAndWait(); // bloqueia até o usuário fechar a janela
         return result.orElse(null);
+    }
+
+    /**
+     * Regras para uma senha mestre NOVA (MasterPasswordPolicy): devolve o
+     * erro traduzido, ou null se ela pode ser usada. Abrir um cofre existente
+     * nunca passa por aqui — senhas antigas curtas continuam valendo.
+     */
+    private String masterPolicyProblem(String candidate) {
+        return switch (MasterPasswordPolicy.check(candidate)) {
+            case OK -> null;
+            case EMPTY -> tr("error.master.empty");
+            case TOO_SHORT -> tr("error.master.short", MasterPasswordPolicy.MIN_LENGTH);
+            case COMMON -> tr("error.master.common");
+            case TOO_WEAK -> tr("error.master.weak");
+        };
+    }
+
+    /**
+     * Medidor ao vivo para os diálogos de senha mestre nova: barra + nível +
+     * a regra ("mínimo de 12 caracteres, nada comum"). Não guarda a senha em
+     * lugar nenhum — só lê o campo a cada tecla.
+     */
+    private Region masterStrengthMeter(PasswordField field) {
+        ProgressBar bar = new ProgressBar(0);
+        bar.setMaxWidth(Double.MAX_VALUE);
+        HBox.setHgrow(bar, Priority.ALWAYS);
+        Label level = new Label();
+        level.setMinWidth(90);
+        Label rule = new Label(tr("master.rule", MasterPasswordPolicy.MIN_LENGTH));
+        rule.setWrapText(true);
+        rule.setMaxWidth(380);
+        rule.getStyleClass().add("field-help");
+        Runnable refresh = () -> {
+            PasswordStrengthEvaluator.Result r = strengthEvaluator.evaluate(field.getText());
+            bar.setProgress(r.fraction());
+            bar.setStyle("-fx-accent: " + r.color() + ";");
+            level.setText(strengthLevelText(r.level()));
+            level.setStyle("-fx-text-fill: " + r.color() + ";");
+        };
+        field.textProperty().addListener((o, a, b) -> refresh.run());
+        refresh.run();
+        HBox row = new HBox(10, bar, level);
+        row.setAlignment(Pos.CENTER_LEFT);
+        return new VBox(4, row, rule);
+    }
+
+    /**
+     * "Trocar senha mestre" (página Segurança): senha atual + nova duas
+     * vezes, com as mesmas regras da criação. Reembrulha a MESMA chave do
+     * cofre (PasswordStorage.changeMasterPassword): credenciais e frase de
+     * recuperação ficam como estão. A tela avisa que backups .rvkv JÁ feitos
+     * continuam abrindo com a senha ANTIGA e oferece fazer um backup novo.
+     */
+    private void onChangeMasterPassword() {
+        if (storage == null) {
+            return;
+        }
+        Dialog<ButtonType> dialog = new Dialog<>();
+        dialog.setTitle(tr("security.changepw.title"));
+        dialog.setHeaderText(tr("security.changepw.title"));
+        applyTheme(dialog.getDialogPane());
+        loadDialogIcon(dialog);
+
+        PasswordField current = new PasswordField();
+        current.setPromptText(tr("security.changepw.current"));
+        PasswordField pass1 = new PasswordField();
+        pass1.setPromptText(tr("security.changepw.new"));
+        PasswordField pass2 = new PasswordField();
+        pass2.setPromptText(tr("security.changepw.confirm"));
+        Label backupWarning = new Label(tr("security.changepw.backup.warning"));
+        backupWarning.setWrapText(true);
+        backupWarning.setMaxWidth(380);
+        backupWarning.getStyleClass().add("changepw-warning");
+        Label error = new Label();
+        error.getStyleClass().add("error-label");
+        error.setWrapText(true);
+        error.setMaxWidth(380);
+        VBox content = new VBox(10, current, pass1, masterStrengthMeter(pass1), pass2, backupWarning, error);
+        dialog.getDialogPane().setContent(content);
+
+        ButtonType okType = new ButtonType(tr("security.changepw.action"), ButtonBar.ButtonData.OK_DONE);
+        ButtonType cancelType = new ButtonType(tr("button.cancel"), ButtonBar.ButtonData.CANCEL_CLOSE);
+        dialog.getDialogPane().getButtonTypes().addAll(okType, cancelType);
+        Node okButton = dialog.getDialogPane().lookupButton(okType);
+        current.setOnAction(e -> pass1.requestFocus());
+        pass1.setOnAction(e -> pass2.requestFocus());
+        pass2.setOnAction(e -> ((Button) okButton).fire());
+
+        okButton.addEventFilter(ActionEvent.ACTION, event -> {
+            String p1 = pass1.getText();
+            String problem = masterPolicyProblem(p1);
+            if (problem != null) {
+                error.setText(problem);
+                event.consume();
+                return;
+            }
+            if (!p1.equals(pass2.getText())) {
+                error.setText(tr("error.master.mismatch"));
+                event.consume();
+                return;
+            }
+            char[] typedCurrent = current.getText().toCharArray();
+            char[] typedNew = p1.toCharArray();
+            try {
+                if (storage.matchesPassword(typedNew)) {
+                    error.setText(tr("security.changepw.same"));
+                    event.consume();
+                    return;
+                }
+                storage.changeMasterPassword(typedCurrent, typedNew);
+                AppLog.plain("senha mestre trocada");
+            } catch (VaultCrypto.WrongPasswordException ex) {
+                error.setText(tr("error.master.wrong"));
+                event.consume();
+            } catch (IOException ex) {
+                AppLog.vault("troca de senha mestre não gravada", ex);
+                error.setText(tr("security.changepw.failed"));
+                event.consume();
+            } finally {
+                java.util.Arrays.fill(typedCurrent, '\0');
+                java.util.Arrays.fill(typedNew, '\0');
+            }
+        });
+
+        Optional<ButtonType> result = dialog.showAndWait();
+        // Os campos guardam a senha como String (imutável, não dá para zerar);
+        // limpar tira ao menos a referência dos controles.
+        current.clear();
+        pass1.clear();
+        pass2.clear();
+        if (result.isEmpty() || result.get() != okType) {
+            return;
+        }
+        UserPreferences.markBackupPendingIfNeeded();
+        Alert done = new Alert(Alert.AlertType.CONFIRMATION);
+        applyTheme(done.getDialogPane());
+        loadDialogIcon(done);
+        done.setTitle(tr("security.changepw.title"));
+        done.setHeaderText(tr("security.changepw.done.header"));
+        setWrappingContent(done, tr("security.changepw.done.body"));
+        ButtonType backupNow = new ButtonType(tr("security.changepw.backup.now"), ButtonBar.ButtonData.OK_DONE);
+        ButtonType later = new ButtonType(tr("security.changepw.backup.later"), ButtonBar.ButtonData.CANCEL_CLOSE);
+        done.getButtonTypes().setAll(backupNow, later);
+        if (done.showAndWait().orElse(later) == backupNow) {
+            onBackup();
+        }
     }
 
     /**
@@ -3520,6 +4896,16 @@ public class MainApp extends Application {
     /** Atalho pra mostrar uma janelinha de erro simples, já com o tema aplicado. */
     private void showError(String message) {
         Alert alert = new Alert(Alert.AlertType.ERROR);
+        setWrappingContent(alert, message);
+        applyTheme(alert.getDialogPane());
+        loadDialogIcon(alert);
+        alert.showAndWait();
+    }
+
+    /** Igual a showInfo, mas com ícone de aviso. */
+    private void showWarning(String header, String message) {
+        Alert alert = new Alert(Alert.AlertType.WARNING);
+        alert.setHeaderText(header);
         setWrappingContent(alert, message);
         applyTheme(alert.getDialogPane());
         loadDialogIcon(alert);

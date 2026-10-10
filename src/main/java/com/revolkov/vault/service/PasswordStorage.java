@@ -16,6 +16,7 @@ import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Cuida de ler e gravar a lista de credenciais em disco, sempre de forma
@@ -89,6 +90,7 @@ public class PasswordStorage {
     private Slot recoverySlot; // null = cofre ainda sem frase de recuperação configurada
     private SecretKey passwordWrapKey; // chave derivada da senha mestre atual — cache pra matchesPassword()
     private byte[] encryptedPayload; // IV + conteúdo cifrado com a dek + tag (o que fica gravado após os slots)
+    private boolean openedFromBackup; // ver wasOpenedFromBackup()
 
     private PasswordStorage(Path dir, SecretKey dek, Slot passwordSlot, Slot recoverySlot,
                              SecretKey passwordWrapKey, byte[] encryptedPayload) {
@@ -107,9 +109,59 @@ public class PasswordStorage {
     private record Slot(VaultCrypto.KdfParams params, byte[] salt, byte[] wrappedDek) {
     }
 
-    /** Pasta onde ficam os arquivos do app, dentro da pasta do usuário. */
+    /**
+     * Pasta onde ficam os arquivos do app, dentro da pasta do usuário.
+     *
+     * A propriedade de sistema "vault.dir" troca essa pasta — existe para os
+     * testes automatizados trabalharem numa pasta descartável e NUNCA tocarem
+     * no cofre real. Sem ela (uso normal), nada muda.
+     */
     public static Path defaultDirectory() {
+        String override = System.getProperty("vault.dir");
+        if (override != null && !override.isBlank()) {
+            return Path.of(override);
+        }
         return Path.of(System.getProperty("user.home"), "password-manager");
+    }
+
+    /**
+     * O arquivo do cofre existe mas não pôde ser lido como cofre: truncado,
+     * corrompido, de uma versão mais nova do app, ou erro de leitura do disco.
+     * Diferente de {@link VaultCrypto.WrongPasswordException}: aqui a senha
+     * pode até estar certa — o problema é o arquivo.
+     */
+    public static class VaultFileException extends Exception {
+        public enum Reason { CORRUPT, NEWER_VERSION, IO }
+
+        private final Reason reason;
+
+        public VaultFileException(Reason reason, String detail) {
+            super(detail);
+            this.reason = reason;
+        }
+
+        public VaultFileException(Reason reason, String detail, Throwable cause) {
+            super(detail, cause);
+            this.reason = reason;
+        }
+
+        public Reason reason() {
+            return reason;
+        }
+    }
+
+    /** Não foi possível ler o antigo passwords.txt — ele NÃO foi apagado. */
+    public static class LegacyImportException extends Exception {
+        private final Path file;
+
+        public LegacyImportException(Path file, Throwable cause) {
+            super(String.valueOf(cause.getMessage()), cause);
+            this.file = file;
+        }
+
+        public Path file() {
+            return file;
+        }
     }
 
     /** true se já existe um cofre criptografado criado nesta máquina. */
@@ -168,11 +220,12 @@ public class PasswordStorage {
      * esses quatro bytes é de 1 em 4 bilhões, e some assim que o arquivo é
      * migrado.
      */
-    private static LegacyVaultFile parseLegacy(byte[] fileBytes) {
-        boolean temCabecalho = fileBytes.length >= HEADER_LENGTH_V1 + VaultCrypto.SALT_LENGTH
+    private static LegacyVaultFile parseLegacy(byte[] fileBytes) throws VaultFileException {
+        boolean temCabecalho = fileBytes.length >= MAGIC.length + 1
                 && Arrays.equals(Arrays.copyOfRange(fileBytes, 0, MAGIC.length), MAGIC);
 
         if (!temCabecalho) {
+            requireLength(fileBytes, VaultCrypto.SALT_LENGTH + MIN_PAYLOAD_LENGTH);
             byte[] salt = Arrays.copyOfRange(fileBytes, 0, VaultCrypto.SALT_LENGTH);
             byte[] payload = Arrays.copyOfRange(fileBytes, VaultCrypto.SALT_LENGTH, fileBytes.length);
             return new LegacyVaultFile(VaultCrypto.KdfParams.legacyPbkdf2(), salt, payload);
@@ -180,24 +233,35 @@ public class PasswordStorage {
 
         byte version = fileBytes[MAGIC.length];
         if (version != FORMAT_VERSION_V1) {
-            throw new IllegalStateException(
+            throw new VaultFileException(VaultFileException.Reason.NEWER_VERSION,
                     "Cofre gravado por uma versão mais nova do app (formato " + version + ").");
         }
+        requireLength(fileBytes, HEADER_LENGTH_V1 + VaultCrypto.SALT_LENGTH + MIN_PAYLOAD_LENGTH);
         ByteBuffer buffer = ByteBuffer.wrap(fileBytes, MAGIC.length + 1, HEADER_LENGTH_V1 - MAGIC.length - 1);
         int algorithmId = buffer.get() & 0xFF;
         int p1 = buffer.getInt();
         int p2 = buffer.getInt();
         int p3 = buffer.getInt();
+        VaultCrypto.KdfParams params = checkedParams(algorithmId, p1, p2, p3);
 
         byte[] salt = Arrays.copyOfRange(fileBytes, HEADER_LENGTH_V1, HEADER_LENGTH_V1 + VaultCrypto.SALT_LENGTH);
         byte[] payload = Arrays.copyOfRange(fileBytes, HEADER_LENGTH_V1 + VaultCrypto.SALT_LENGTH, fileBytes.length);
-        return new LegacyVaultFile(new VaultCrypto.KdfParams(algorithmId, p1, p2, p3), salt, payload);
+        return new LegacyVaultFile(params, salt, payload);
     }
 
-    private static VaultFileV2 parseV2(byte[] fileBytes) {
+    private static VaultFileV2 parseV2(byte[] fileBytes) throws VaultFileException {
         int offset = MAGIC.length + 1;
-        boolean temRecuperacao = fileBytes[offset] != 0;
+        requireLength(fileBytes, offset + 1 + SLOT_LENGTH + MIN_PAYLOAD_LENGTH);
+        byte flag = fileBytes[offset];
+        if (flag != 0 && flag != 1) {
+            throw new VaultFileException(VaultFileException.Reason.CORRUPT,
+                    "Cabeçalho do cofre inválido (indicador de slot " + flag + ").");
+        }
+        boolean temRecuperacao = flag == 1;
         offset += 1;
+        if (temRecuperacao) {
+            requireLength(fileBytes, offset + 2 * SLOT_LENGTH + MIN_PAYLOAD_LENGTH);
+        }
         Slot passwordSlot = readSlot(fileBytes, offset);
         offset += SLOT_LENGTH;
         Slot recoverySlot = null;
@@ -209,17 +273,48 @@ public class PasswordStorage {
         return new VaultFileV2(passwordSlot, recoverySlot, payload);
     }
 
-    private static Slot readSlot(byte[] fileBytes, int offset) {
+    /** Quem chama já garantiu (requireLength) que o slot inteiro cabe no arquivo. */
+    private static Slot readSlot(byte[] fileBytes, int offset) throws VaultFileException {
         ByteBuffer buffer = ByteBuffer.wrap(fileBytes, offset, 1 + 3 * 4);
         int algorithmId = buffer.get() & 0xFF;
         int p1 = buffer.getInt();
         int p2 = buffer.getInt();
         int p3 = buffer.getInt();
+        VaultCrypto.KdfParams params = checkedParams(algorithmId, p1, p2, p3);
         int saltStart = offset + 1 + 3 * 4;
         byte[] salt = Arrays.copyOfRange(fileBytes, saltStart, saltStart + VaultCrypto.SALT_LENGTH);
         int wrappedStart = saltStart + VaultCrypto.SALT_LENGTH;
         byte[] wrappedDek = Arrays.copyOfRange(fileBytes, wrappedStart, wrappedStart + VaultCrypto.WRAPPED_KEY_LENGTH);
-        return new Slot(new VaultCrypto.KdfParams(algorithmId, p1, p2, p3), salt, wrappedDek);
+        return new Slot(params, salt, wrappedDek);
+    }
+
+    /** Menor conteúdo cifrado possível: IV + tag do GCM (cofre vazio). */
+    private static final int MIN_PAYLOAD_LENGTH = VaultCrypto.IV_LENGTH + 16;
+
+    private static void requireLength(byte[] fileBytes, int minimum) throws VaultFileException {
+        if (fileBytes.length < minimum) {
+            throw new VaultFileException(VaultFileException.Reason.CORRUPT,
+                    "Arquivo do cofre incompleto (" + fileBytes.length + " de pelo menos " + minimum + " bytes).");
+        }
+    }
+
+    /**
+     * Confere os parâmetros de KDF lidos do arquivo ANTES de usá-los: um
+     * algoritmo desconhecido viraria IllegalStateException lá no deriveKey, e
+     * um número absurdo (byte trocado no disco) pediria gigabytes de memória
+     * ao Argon2. Os limites são bem acima de qualquer valor que o app grava.
+     */
+    private static VaultCrypto.KdfParams checkedParams(int algorithmId, int a, int b, int c) throws VaultFileException {
+        boolean ok = switch (algorithmId) {
+            case VaultCrypto.KDF_PBKDF2_SHA256 -> a >= 1 && a <= 10_000_000;
+            case VaultCrypto.KDF_ARGON2ID -> a >= 8 && a <= 4 * 1024 * 1024 && b >= 1 && b <= 100 && c >= 1 && c <= 64;
+            default -> false;
+        };
+        if (!ok) {
+            throw new VaultFileException(VaultFileException.Reason.CORRUPT,
+                    "Parâmetros de derivação inválidos ou desconhecidos no cofre (algoritmo " + algorithmId + ").");
+        }
+        return new VaultCrypto.KdfParams(algorithmId, a, b, c);
     }
 
     private static void writeSlot(ByteBuffer buffer, Slot slot) {
@@ -264,30 +359,58 @@ public class PasswordStorage {
      * REGRAVADO em v2 aqui mesmo, aproveitando que a senha em texto está em
      * mãos. A versão anterior do arquivo continua disponível em vault.bak.
      */
-    public static PasswordStorage unlock(char[] masterPassword) throws VaultCrypto.WrongPasswordException {
+    public static PasswordStorage unlock(char[] masterPassword)
+            throws VaultCrypto.WrongPasswordException, VaultFileException {
         Path dir = defaultDirectory();
         Path vaultFile = dir.resolve("vault.dat");
+        Path backupFile = dir.resolve("vault.bak");
+        byte[] primaryBytes;
         try {
-            return openAndMigrate(dir, Files.readAllBytes(vaultFile), masterPassword);
-        } catch (VaultCrypto.WrongPasswordException primaryFailure) {
-            // O arquivo principal não abriu. Antes de desistir, tenta o backup:
-            // ele existe justamente para o caso de uma gravação interrompida.
-            Path backupFile = dir.resolve("vault.bak");
+            primaryBytes = Files.readAllBytes(vaultFile);
+        } catch (IOException e) {
+            throw new VaultFileException(VaultFileException.Reason.IO, String.valueOf(e.getMessage()), e);
+        }
+        try {
+            return openAndMigrate(dir, primaryBytes, masterPassword);
+        } catch (VaultCrypto.WrongPasswordException | VaultFileException primaryFailure) {
+            // O arquivo principal não abriu (senha errada OU arquivo danificado
+            // — com o cabeçalho truncado não dá nem para saber qual). Antes de
+            // desistir, tenta o backup: ele existe justamente para o caso de
+            // uma gravação interrompida.
             if (!Files.exists(backupFile)) {
                 throw primaryFailure;
             }
+            PasswordStorage fromBackup;
             try {
-                return openAndMigrate(dir, Files.readAllBytes(backupFile), masterPassword);
-            } catch (IOException | VaultCrypto.WrongPasswordException backupFailure) {
+                fromBackup = openAndMigrate(dir, Files.readAllBytes(backupFile), masterPassword);
+            } catch (IOException | VaultCrypto.WrongPasswordException | VaultFileException backupFailure) {
                 throw primaryFailure;
             }
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
+            // Abriu pelo vault.bak: o vault.dat danificado é guardado à parte
+            // ANTES que o próximo save o jogue por cima do vault.bak (writeRaw
+            // sempre copia o vault.dat atual para lá) — pode ter dados mais
+            // novos que valha a pena tentar recuperar.
+            fromBackup.openedFromBackup = true;
+            try {
+                Files.copy(vaultFile, dir.resolve("vault.damaged-" + System.currentTimeMillis() + ".dat"),
+                        StandardCopyOption.REPLACE_EXISTING);
+            } catch (IOException ignored) {
+                // Sem a cópia, o pior é perder um arquivo que já não abria.
+            }
+            return fromBackup;
         }
     }
 
+    /**
+     * true se unlock() não conseguiu abrir o vault.dat e caiu para o
+     * vault.bak — a tela deve avisar que alterações recentes podem faltar.
+     */
+    public boolean wasOpenedFromBackup() {
+        return openedFromBackup;
+    }
+
     private static PasswordStorage openAndMigrate(Path dir, byte[] fileBytes, char[] masterPassword)
-            throws VaultCrypto.WrongPasswordException {
+            throws VaultCrypto.WrongPasswordException, VaultFileException {
         if (isV2(fileBytes)) {
             return openV2(dir, fileBytes, masterPassword);
         }
@@ -295,7 +418,7 @@ public class PasswordStorage {
     }
 
     private static PasswordStorage openV2(Path dir, byte[] fileBytes, char[] masterPassword)
-            throws VaultCrypto.WrongPasswordException {
+            throws VaultCrypto.WrongPasswordException, VaultFileException {
         VaultFileV2 parsed = parseV2(fileBytes);
         SecretKey wrapKey = VaultCrypto.deriveKey(
                 masterPassword, parsed.passwordSlot().salt(), parsed.passwordSlot().params());
@@ -303,6 +426,10 @@ public class PasswordStorage {
         byte[] dekBytes = VaultCrypto.decryptBytes(parsed.passwordSlot().wrappedDek(), wrapKey);
         SecretKey dek = new SecretKeySpec(dekBytes, "AES");
         Arrays.fill(dekBytes, (byte) 0);
+        // A senha está certa; agora confere que o CONTEÚDO também abre e é
+        // legível. Sem isso, um conteúdo danificado só estouraria depois, em
+        // loadAll(), já com a tela principal subindo.
+        requireReadableContent(parsed.payload(), dek);
 
         PasswordStorage storage = new PasswordStorage(
                 dir, dek, parsed.passwordSlot(), parsed.recoverySlot(), wrapKey, parsed.payload());
@@ -315,18 +442,33 @@ public class PasswordStorage {
         return storage;
     }
 
+    /** Decifra e interpreta o conteúdo com uma dek JÁ validada; falha = arquivo danificado. */
+    private static List<PasswordEntry> requireReadableContent(byte[] payload, SecretKey dek) throws VaultFileException {
+        try {
+            return parseEntries(VaultCrypto.decrypt(payload, dek));
+        } catch (VaultCrypto.WrongPasswordException | RuntimeException e) {
+            throw new VaultFileException(VaultFileException.Reason.CORRUPT,
+                    "O conteúdo do cofre está danificado.", e);
+        }
+    }
+
     /**
      * Abre um cofre no formato v1 (ou mais antigo), confere a senha, e migra
      * pro v2: sorteia uma dek nova, recifra o conteúdo com ela, e a senha
      * mestre passa a embrulhar a dek em vez de cifrar o conteúdo direto.
      */
     private static PasswordStorage migrateLegacyToV2(Path dir, byte[] fileBytes, char[] masterPassword)
-            throws VaultCrypto.WrongPasswordException {
+            throws VaultCrypto.WrongPasswordException, VaultFileException {
         LegacyVaultFile parsed = parseLegacy(fileBytes);
         SecretKey legacyContentKey = VaultCrypto.deriveKey(masterPassword, parsed.salt(), parsed.params());
         // Se a senha estiver errada, para aqui — antes de sortear qualquer
         // coisa nova ou tocar no disco.
         String content = VaultCrypto.decrypt(parsed.payload(), legacyContentKey);
+        try {
+            parseEntries(content);
+        } catch (RuntimeException e) {
+            throw new VaultFileException(VaultFileException.Reason.CORRUPT, "O conteúdo do cofre está danificado.", e);
+        }
 
         SecretKey dek = VaultCrypto.randomContentKey();
         byte[] passwordSalt = VaultCrypto.randomBytes(VaultCrypto.SALT_LENGTH);
@@ -339,10 +481,21 @@ public class PasswordStorage {
         Slot passwordSlot = new Slot(params, passwordSalt, wrappedDek);
         byte[] payload = VaultCrypto.encrypt(content, dek);
         PasswordStorage migrated = new PasswordStorage(dir, dek, passwordSlot, null, wrapKey, payload);
-        migrated.rewriteKeepingContent();
+        try {
+            migrated.rewriteKeepingContent();
+        } catch (IOException e) {
+            // Sem gravar o v2, a dek nova sorteada aqui se perderia ao fechar
+            // o app — melhor não abrir do que fingir que migrou.
+            throw new VaultFileException(VaultFileException.Reason.IO, String.valueOf(e.getMessage()), e);
+        }
         return migrated;
     }
 
+    /**
+     * Migração de KDF na abertura. É só um reforço: se a gravação falhar
+     * (pasta só leitura, disco cheio), o cofre abre do mesmo jeito com o slot
+     * antigo, e a migração é tentada de novo na próxima abertura.
+     */
     private void rewrapPasswordSlot(char[] masterPassword) {
         byte[] newSalt = VaultCrypto.randomBytes(VaultCrypto.SALT_LENGTH);
         VaultCrypto.KdfParams target = VaultCrypto.KdfParams.current();
@@ -350,9 +503,17 @@ public class PasswordStorage {
         byte[] dekBytes = dek.getEncoded();
         byte[] wrappedDek = VaultCrypto.encryptBytes(dekBytes, newWrapKey);
         Arrays.fill(dekBytes, (byte) 0);
+        Slot previousSlot = this.passwordSlot;
+        SecretKey previousWrapKey = this.passwordWrapKey;
         this.passwordSlot = new Slot(target, newSalt, wrappedDek);
         this.passwordWrapKey = newWrapKey;
-        rewriteKeepingContent();
+        try {
+            rewriteKeepingContent();
+        } catch (IOException e) {
+            this.passwordSlot = previousSlot;
+            this.passwordWrapKey = previousWrapKey;
+            AppLog.plain("migração de KDF não gravada; cofre segue com o slot antigo", e);
+        }
     }
 
     /**
@@ -365,14 +526,14 @@ public class PasswordStorage {
      * as credenciais dele são importadas para dentro do cofre criptografado
      * e o arquivo antigo é apagado — deixá-lo no disco anularia todo o ganho
      * de segurança da criptografia.
+     *
+     * Se o passwords.txt existir mas NÃO puder ser lido, nada é criado e ele
+     * fica intacto (LegacyImportException): criar um cofre vazio e apagar o
+     * arquivo seria perder em silêncio todas as credenciais antigas.
      */
-    public static PasswordStorage createNew(char[] masterPassword) {
+    public static PasswordStorage createNew(char[] masterPassword) throws IOException, LegacyImportException {
         Path dir = defaultDirectory();
-        try {
-            Files.createDirectories(dir);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+        Files.createDirectories(dir);
 
         SecretKey dek = VaultCrypto.randomContentKey();
         byte[] passwordSalt = VaultCrypto.randomBytes(VaultCrypto.SALT_LENGTH);
@@ -385,63 +546,150 @@ public class PasswordStorage {
 
         PasswordStorage storage = new PasswordStorage(
                 dir, dek, passwordSlot, null, wrapKey, VaultCrypto.encrypt("", dek));
-        storage.saveAll(storage.importLegacyEntries());
+        List<PasswordEntry> legacy = storage.importLegacyEntries(); // lança ANTES de gravar qualquer coisa
+        storage.saveAll(legacy);
+        // Só apaga o texto puro depois que as credenciais estão gravadas no cofre.
         storage.deleteLegacyFile();
         return storage;
     }
 
     /**
-     * Restaura o cofre a partir de um arquivo de backup EXTERNO (fora da pasta
-     * padrão do app — normalmente escolhido pelo usuário num seletor de
-     * arquivos), substituindo o vault.dat atual pelo conteúdo do backup.
+     * Um arquivo de backup já conferido por inteiro (senha, cabeçalho,
+     * conteúdo e cada credencial) e ainda NÃO aplicado — ver inspectBackup().
+     * Guarda os bytes exatamente como foram conferidos, para que a
+     * restauração grave isso e não uma releitura do arquivo (que pode ter
+     * mudado entre a conferência e a confirmação).
+     */
+    public static final class BackupCheck {
+        private final byte[] bytes;
+        private final int entryCount;
+
+        private BackupCheck(byte[] bytes, int entryCount) {
+            this.bytes = bytes;
+            this.entryCount = entryCount;
+        }
+
+        /** Quantas credenciais o backup tem — para a tela de confirmação. */
+        public int entryCount() {
+            return entryCount;
+        }
+    }
+
+    /**
+     * Confere um backup INTEIRO sem gravar nada: lê o arquivo, desembrulha a
+     * dek (ou deriva a chave, num backup v1/antigo), decifra o conteúdo e
+     * interpreta cada credencial. Só um backup que passa por tudo isso pode
+     * ser restaurado.
+     */
+    public static BackupCheck inspectBackup(Path backupFile, char[] password)
+            throws IOException, VaultCrypto.WrongPasswordException, VaultFileException {
+        byte[] backupBytes = Files.readAllBytes(backupFile);
+        return new BackupCheck(backupBytes, readAllEntries(backupBytes, password).size());
+    }
+
+    /** Atalho: inspectBackup() + restoreFromBackup(BackupCheck, ...). */
+    public static PasswordStorage restoreFromBackup(Path backupFile, char[] password)
+            throws IOException, VaultCrypto.WrongPasswordException, VaultFileException {
+        return restoreFromBackup(inspectBackup(backupFile, password), password);
+    }
+
+    /**
+     * Restaura o cofre a partir de um backup JÁ CONFERIDO por inspectBackup(),
+     * substituindo o vault.dat atual pelo conteúdo do backup.
      *
-     * A senha é conferida contra o PRÓPRIO ARQUIVO DE BACKUP antes de qualquer
-     * coisa ser escrita em disco — o backup pode ter sido feito com um salt
-     * diferente do cofre atual (todo backup carrega o seu próprio), então não
-     * dá para reaproveitar a chave já derivada da sessão em curso. O backup
-     * pode até estar num formato mais antigo (v1) do que o cofre atual (v2).
+     * A senha é conferida contra o PRÓPRIO ARQUIVO DE BACKUP — o backup pode
+     * ter sido feito com um salt diferente do cofre atual (todo backup carrega
+     * o seu próprio), então não dá para reaproveitar a chave já derivada da
+     * sessão em curso. O backup pode até estar num formato mais antigo (v1)
+     * do que o cofre atual (v2).
      *
      * O vault.dat atual (se existir) é preservado em vault.pre-restore.bak
-     * ANTES de ser sobrescrito — um nome próprio, diferente do vault.bak que
+     * ANTES de ser substituído — um nome próprio, diferente do vault.bak que
      * unlock() já usa para outra finalidade (recuperar de uma gravação
      * incompleta). Reaproveitar vault.bak aqui faria a migração de formato,
-     * que acontece dentro do unlock() no fim deste método, sobrescrever essa
-     * cópia de segurança com o próprio backup recém-restaurado — perdendo
-     * exatamente o estado que essa cópia deveria proteger.
+     * que acontece no fim deste método, sobrescrever essa cópia de segurança
+     * com o próprio backup recém-restaurado — perdendo exatamente o estado que
+     * essa cópia deveria proteger.
      *
-     * Termina chamando unlock(), que já sabe reabrir e, se preciso, migrar o
-     * arquivo para o formato/algoritmo atual — o backup pode ter sido salvo
-     * há muito tempo, com um KDF (ou até um formato de arquivo) diferente do
-     * que o app usa hoje.
+     * A gravação é feita num temporário e movida por cima do vault.dat (nunca
+     * fica um cofre pela metade). Se qualquer passo depois disso falhar, o
+     * vault.dat anterior volta a partir do vault.pre-restore.bak.
+     *
+     * Termina abrindo os bytes restaurados, o que já migra o arquivo para o
+     * formato/algoritmo atual se o backup for antigo.
      */
-    public static PasswordStorage restoreFromBackup(Path backupFile, char[] password)
-            throws IOException, VaultCrypto.WrongPasswordException {
+    public static PasswordStorage restoreFromBackup(BackupCheck checked, char[] password)
+            throws IOException, VaultCrypto.WrongPasswordException, VaultFileException {
         Path dir = defaultDirectory();
         Files.createDirectories(dir);
         Path vaultFile = dir.resolve("vault.dat");
         Path preRestoreSnapshot = dir.resolve("vault.pre-restore.bak");
 
-        byte[] backupBytes = Files.readAllBytes(backupFile);
-        validatePassword(backupBytes, password); // só confere; nada é escrito ainda
-
-        if (Files.exists(vaultFile)) {
-            Files.copy(vaultFile, preRestoreSnapshot, StandardCopyOption.REPLACE_EXISTING);
+        boolean hadVault = Files.exists(vaultFile);
+        if (hadVault) {
+            // Só os bytes (sem atributos como "somente leitura" — ver writeRaw).
+            Files.write(preRestoreSnapshot, Files.readAllBytes(vaultFile));
         }
-        Files.write(vaultFile, backupBytes);
-
-        return unlock(password);
+        try {
+            replaceAtomically(vaultFile, checked.bytes);
+            return openAndMigrate(dir, checked.bytes, password);
+        } catch (IOException | VaultCrypto.WrongPasswordException | VaultFileException | RuntimeException failure) {
+            try {
+                if (hadVault) {
+                    replaceAtomically(vaultFile, Files.readAllBytes(preRestoreSnapshot));
+                } else {
+                    Files.deleteIfExists(vaultFile);
+                }
+            } catch (IOException rollbackFailure) {
+                failure.addSuppressed(rollbackFailure);
+            }
+            throw failure;
+        }
     }
 
-    /** Confere se a senha abre o arquivo (v1 ou v2), sem gravar nada. */
-    private static void validatePassword(byte[] fileBytes, char[] password) throws VaultCrypto.WrongPasswordException {
+    /**
+     * Lê TODAS as credenciais de um arquivo de cofre (v2, v1 ou o mais
+     * antigo) com a senha mestre, sem tocar no disco nem migrar nada.
+     */
+    private static List<PasswordEntry> readAllEntries(byte[] fileBytes, char[] password)
+            throws VaultCrypto.WrongPasswordException, VaultFileException {
         if (isV2(fileBytes)) {
             VaultFileV2 parsed = parseV2(fileBytes);
             SecretKey wrapKey = VaultCrypto.deriveKey(password, parsed.passwordSlot().salt(), parsed.passwordSlot().params());
-            VaultCrypto.decryptBytes(parsed.passwordSlot().wrappedDek(), wrapKey); // só valida
-        } else {
-            LegacyVaultFile parsed = parseLegacy(fileBytes);
-            SecretKey key = VaultCrypto.deriveKey(password, parsed.salt(), parsed.params());
-            VaultCrypto.decrypt(parsed.payload(), key); // só valida
+            byte[] dekBytes = VaultCrypto.decryptBytes(parsed.passwordSlot().wrappedDek(), wrapKey);
+            SecretKey dek = new SecretKeySpec(dekBytes, "AES");
+            Arrays.fill(dekBytes, (byte) 0);
+            return requireReadableContent(parsed.payload(), dek);
+        }
+        LegacyVaultFile parsed = parseLegacy(fileBytes);
+        SecretKey key = VaultCrypto.deriveKey(password, parsed.salt(), parsed.params());
+        // Num arquivo antigo a senha cifra o conteúdo direto: aqui falha de
+        // tag = senha errada (não há como separar de "arquivo danificado").
+        String content = VaultCrypto.decrypt(parsed.payload(), key);
+        try {
+            return parseEntries(content);
+        } catch (RuntimeException e) {
+            throw new VaultFileException(VaultFileException.Reason.CORRUPT, "O conteúdo do cofre está danificado.", e);
+        }
+    }
+
+    /** Grava num temporário ao lado e move por cima do destino (atômico quando o sistema permite). */
+    private static void replaceAtomically(Path target, byte[] bytes) throws IOException {
+        Path temporaryFile = target.resolveSibling(target.getFileName() + ".tmp");
+        try {
+            Files.write(temporaryFile, bytes);
+            try {
+                Files.move(temporaryFile, target,
+                        StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(temporaryFile, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally {
+            try {
+                Files.deleteIfExists(temporaryFile);
+            } catch (IOException ignored) {
+                // A leftover temporary file is never treated as the vault.
+            }
         }
     }
 
@@ -474,6 +722,60 @@ public class PasswordStorage {
         }
     }
 
+    /**
+     * Troca a senha mestre: confere a atual e reembrulha a MESMA dek com a
+     * nova (salt novo, KDF atual). O conteúdo cifrado e o slot da frase de
+     * recuperação não mudam — a frase continua abrindo o cofre.
+     *
+     * O vault.bak é invalidado pelo mesmo motivo de finishWithNewMasterPassword:
+     * a senha antiga não pode continuar abrindo o backup interno (unlock()
+     * tenta o vault.bak quando o vault.dat não abre). Backups EXTERNOS (.rvkv)
+     * já exportados não são tocados e continuam abrindo com a senha antiga —
+     * cabe à tela avisar isso.
+     *
+     * Não guarda nem zera os arrays recebidos: quem chama é dono deles.
+     *
+     * @throws VaultCrypto.WrongPasswordException a senha atual não confere (nada muda)
+     * @throws IOException a primeira gravação falhou (nada muda, nem em memória)
+     */
+    public synchronized void changeMasterPassword(char[] currentPassword, char[] newPassword)
+            throws VaultCrypto.WrongPasswordException, IOException {
+        if (!matchesPassword(currentPassword)) {
+            throw new VaultCrypto.WrongPasswordException();
+        }
+        byte[] newSalt = VaultCrypto.randomBytes(VaultCrypto.SALT_LENGTH);
+        VaultCrypto.KdfParams params = VaultCrypto.KdfParams.current();
+        SecretKey newWrapKey = VaultCrypto.deriveKey(newPassword, newSalt, params);
+        byte[] dekBytes = dek.getEncoded();
+        byte[] wrappedDek = VaultCrypto.encryptBytes(dekBytes, newWrapKey);
+        Arrays.fill(dekBytes, (byte) 0);
+
+        Slot previousSlot = this.passwordSlot;
+        SecretKey previousWrapKey = this.passwordWrapKey;
+        this.passwordSlot = new Slot(params, newSalt, wrappedDek);
+        this.passwordWrapKey = newWrapKey;
+        try {
+            rewriteKeepingContent();
+        } catch (IOException e) {
+            this.passwordSlot = previousSlot;
+            this.passwordWrapKey = previousWrapKey;
+            throw e;
+        }
+        // Daqui em diante o vault.dat já está com a senha nova (e a memória
+        // também). A segunda gravação só serve para tirar a senha antiga do
+        // vault.bak; se ela falhar, apagar o vault.bak dá o mesmo resultado.
+        try {
+            rewriteKeepingContent();
+        } catch (IOException e) {
+            AppLog.plain("troca de senha: vault.bak não regravado; apagando para a senha antiga não abrir", e);
+            try {
+                Files.deleteIfExists(backupVaultFile);
+            } catch (IOException deleteFailure) {
+                AppLog.plain("troca de senha: vault.bak antigo não pôde ser apagado", deleteFailure);
+            }
+        }
+    }
+
     // ------------------------------------------------------------------
     // Frase de recuperação
     // ------------------------------------------------------------------
@@ -496,8 +798,15 @@ public class PasswordStorage {
             byte[] dekBytes = dek.getEncoded();
             byte[] wrappedDek = VaultCrypto.encryptBytes(dekBytes, wrapKey);
             Arrays.fill(dekBytes, (byte) 0);
+            Slot previous = this.recoverySlot;
             this.recoverySlot = new Slot(params, salt, wrappedDek);
-            rewriteKeepingContent();
+            try {
+                rewriteKeepingContent();
+            } catch (IOException e) {
+                // Não gravou: a frase nova não pode valer nem em memória.
+                this.recoverySlot = previous;
+                throw new UncheckedIOException(e);
+            }
             return words;
         } finally {
             Arrays.fill(normalized, '\0');
@@ -507,8 +816,14 @@ public class PasswordStorage {
     /** Desativa a frase de recuperação configurada (se existir). */
     public synchronized void removeRecoveryPhrase() {
         if (this.recoverySlot != null) {
+            Slot previous = this.recoverySlot;
             this.recoverySlot = null;
-            rewriteKeepingContentInvalidatingBackup();
+            try {
+                rewriteKeepingContentInvalidatingBackup();
+            } catch (IOException e) {
+                this.recoverySlot = previous;
+                throw new UncheckedIOException(e);
+            }
         }
     }
 
@@ -519,13 +834,14 @@ public class PasswordStorage {
      * nova antes de o cofre voltar a funcionar normalmente — ver
      * {@link RecoveredVault#finishWithNewMasterPassword}.
      */
-    public static RecoveredVault unlockWithRecoveryPhrase(List<String> words) throws VaultCrypto.WrongPasswordException {
+    public static RecoveredVault unlockWithRecoveryPhrase(List<String> words)
+            throws VaultCrypto.WrongPasswordException, VaultFileException {
         Path dir = defaultDirectory();
         byte[] fileBytes;
         try {
             fileBytes = Files.readAllBytes(dir.resolve("vault.dat"));
         } catch (IOException e) {
-            throw new UncheckedIOException(e);
+            throw new VaultFileException(VaultFileException.Reason.IO, String.valueOf(e.getMessage()), e);
         }
         // Um cofre v1/antigo nunca tem frase de recuperação: ela só existe a
         // partir do momento em que o cofre já migrou pro v2 (o que acontece
@@ -543,6 +859,7 @@ public class PasswordStorage {
             byte[] dekBytes = VaultCrypto.decryptBytes(parsed.recoverySlot().wrappedDek(), wrapKey);
             SecretKey dek = new SecretKeySpec(dekBytes, "AES");
             Arrays.fill(dekBytes, (byte) 0);
+            requireReadableContent(parsed.payload(), dek); // peekEntries() não pode estourar depois
             return new RecoveredVault(dir, dek, parsed.recoverySlot(), parsed.payload());
         } finally {
             Arrays.fill(normalized, '\0');
@@ -592,7 +909,11 @@ public class PasswordStorage {
             Arrays.fill(dekBytes, (byte) 0);
             Slot passwordSlot = new Slot(params, salt, wrappedDek);
             PasswordStorage storage = new PasswordStorage(dir, dek, passwordSlot, recoverySlot, wrapKey, payload);
-            storage.rewriteKeepingContentInvalidatingBackup();
+            try {
+                storage.rewriteKeepingContentInvalidatingBackup();
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
             return storage;
         }
     }
@@ -620,11 +941,184 @@ public class PasswordStorage {
     private static List<PasswordEntry> parseEntries(String content) {
         List<PasswordEntry> entries = new ArrayList<>();
         for (String line : content.split("\n")) {
-            if (!line.isBlank()) {
+            if (!line.isBlank() && !isMetaLine(line)) {
                 entries.add(PasswordEntry.fromLine(line));
             }
         }
         return entries;
+    }
+
+    /**
+     * Linhas de METADADOS (começam com "\@" — ver LeakCheckSummary) moram no
+     * mesmo conteúdo cifrado das credenciais, mas não são credenciais. Hoje só
+     * existe o resumo da verificação de vazamentos. Um cofre sem nenhuma
+     * dessas linhas (todos os anteriores) é lido e regravado como sempre foi.
+     *
+     * Limite conhecido: um app de versão ANTERIOR a esta não conhece a linha
+     * e trataria o conteúdo como danificado. Só acontece se alguém voltar
+     * para uma versão antiga depois de rodar uma verificação completa.
+     */
+    private static boolean isMetaLine(String line) {
+        return line.startsWith(LeakCheckSummary.META_PREFIX);
+    }
+
+    /** As linhas de metadados do conteúdo, na ordem em que estão. */
+    private static List<String> metaLines(String content) {
+        List<String> meta = new ArrayList<>();
+        for (String line : content.split("\n")) {
+            if (isMetaLine(line)) {
+                meta.add(line);
+            }
+        }
+        return meta;
+    }
+
+    /** Conteúdo decifrado do que está em memória (= o que está no disco). */
+    private String currentContent() {
+        try {
+            return VaultCrypto.decrypt(encryptedPayload, dek);
+        } catch (VaultCrypto.WrongPasswordException e) {
+            throw new IllegalStateException(e.getMessage(), e); // ver loadAll()
+        }
+    }
+
+    private static String joinContent(List<String> entryLines, List<String> metaLines) {
+        List<String> all = new ArrayList<>(entryLines);
+        all.addAll(metaLines);
+        return String.join("\n", all);
+    }
+
+    /** Resumo da última verificação de vazamentos completa, se houver uma gravada neste cofre. */
+    public Optional<LeakCheckSummary> leakCheckSummary() {
+        for (String line : metaLines(currentContent())) {
+            Optional<LeakCheckSummary> found = LeakCheckSummary.fromLine(line);
+            if (found.isPresent()) {
+                return found;
+            }
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * Grava (substituindo o anterior) o resumo da verificação de vazamentos.
+     * As linhas das credenciais são regravadas exatamente como estavam;
+     * metadados de outro tipo também. Mesma garantia do saveAll(): se a
+     * gravação falhar, nem o arquivo nem a memória mudam.
+     */
+    public synchronized void saveLeakCheckSummary(LeakCheckSummary summary) throws IOException {
+        List<String> entryLines = new ArrayList<>();
+        List<String> meta = new ArrayList<>();
+        for (String line : currentContent().split("\n")) {
+            if (line.isBlank()) {
+                continue;
+            }
+            if (!isMetaLine(line)) {
+                entryLines.add(line);
+            } else if (!line.startsWith(LeakCheckSummary.LINE_PREFIX)) {
+                meta.add(line); // metadado de outro tipo: fica como está
+            }
+        }
+        meta.add(summary.toLine());
+        writeContent(joinContent(entryLines, meta));
+    }
+
+    // ------------------------------------------------------------------
+    // Backup com registro (ver BackupRecord)
+    // ------------------------------------------------------------------
+
+    /** Registro do último backup criado deste cofre, se houver um. */
+    public Optional<BackupRecord> backupRecord() {
+        for (String line : metaLines(currentContent())) {
+            Optional<BackupRecord> found = BackupRecord.fromLine(line);
+            if (found.isPresent()) {
+                return found;
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** true se as credenciais de agora diferem das que estavam no backup registrado. */
+    public boolean changedSince(BackupRecord record) {
+        return !BackupRecord.hashOf(entryLines(currentContent())).equals(record.contentHash());
+    }
+
+    private static List<String> entryLines(String content) {
+        List<String> lines = new ArrayList<>();
+        for (String line : content.split("\n")) {
+            if (!line.isBlank() && !isMetaLine(line)) {
+                lines.add(line);
+            }
+        }
+        return lines;
+    }
+
+    /**
+     * Backup do cofre gravado sem passar por texto puro, já com o registro
+     * deste backup dentro dele (assim um cofre restaurado deste arquivo sabe
+     * de qual backup veio).
+     *
+     * Ordem, para nunca marcar como feito o que não foi:
+     *   1. monta o conteúdo novo (credenciais + metadados + registro) e cifra;
+     *   2. grava no DESTINO (temporário + move) e lê de volta para conferir
+     *      que o arquivo no disco é byte a byte o que foi gerado;
+     *   3. só então grava o mesmo conteúdo no vault.dat.
+     * Falha em 1 ou 2: IOException e nada muda (nem o cofre, nem a memória).
+     * Falha em 3: o arquivo de backup existe e está conferido, mas o cofre não
+     * guardou o registro — BackupNotRecordedException; o estado continua o
+     * de antes (conservador: não diz que está em dia).
+     */
+    public synchronized BackupRecord createBackup(Path destination, long now) throws IOException {
+        List<String> lines = new ArrayList<>();
+        List<String> meta = new ArrayList<>();
+        for (String line : currentContent().split("\n")) {
+            if (line.isBlank()) {
+                continue;
+            }
+            if (!isMetaLine(line)) {
+                lines.add(line);
+            } else if (!line.startsWith(BackupRecord.LINE_PREFIX)) {
+                meta.add(line); // outros metadados (ex.: verificação) seguem junto
+            }
+        }
+        BackupRecord record = new BackupRecord(now, destination.getFileName().toString(), BackupRecord.hashOf(lines));
+        meta.add(record.toLine());
+        byte[] payload = VaultCrypto.encrypt(joinContent(lines, meta), dek);
+        byte[] fileBytes = buildV2(payload);
+
+        Path temporary = destination.resolveSibling(destination.getFileName() + ".tmp");
+        try {
+            Files.write(temporary, fileBytes);
+            try {
+                Files.move(temporary, destination, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(temporary, destination, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally {
+            Files.deleteIfExists(temporary);
+        }
+        if (!Arrays.equals(Files.readAllBytes(destination), fileBytes)) {
+            throw new IOException("O arquivo gravado não confere com o backup gerado.");
+        }
+        try {
+            writeRaw(payload);
+        } catch (IOException e) {
+            throw new BackupNotRecordedException(record, e);
+        }
+        return record;
+    }
+
+    /** O backup foi gravado e conferido, mas o registro não entrou no cofre. */
+    public static final class BackupNotRecordedException extends IOException {
+        private final transient BackupRecord record;
+
+        BackupNotRecordedException(BackupRecord record, IOException cause) {
+            super("Backup criado, mas o registro não foi gravado no cofre.", cause);
+            this.record = record;
+        }
+
+        public BackupRecord record() {
+            return record;
+        }
     }
 
     /**
@@ -635,13 +1129,20 @@ public class PasswordStorage {
      * diferença de desempenho. Com criptografia isso é ainda mais verdade:
      * o conteúdo é embaralhado como um bloco único, então não existe a opção
      * de "editar só um pedaço" do arquivo.
+     *
+     * Se a gravação falhar (IOException), NADA muda: nem o arquivo, nem o que
+     * este objeto tem em memória — loadAll() continua devolvendo o estado
+     * anterior. Quem chama decide o que fazer com a lista que tentou gravar.
      */
-    public void saveAll(List<PasswordEntry> entries) {
-        writeContent(String.join("\n", entries.stream().map(PasswordEntry::toLine).toList()));
+    public synchronized void saveAll(List<PasswordEntry> entries) throws IOException {
+        // Os metadados (ex.: resumo da verificação) seguem junto: salvar uma
+        // credencial não pode apagar o resultado da última verificação.
+        writeContent(joinContent(entries.stream().map(PasswordEntry::toLine).toList(),
+                metaLines(currentContent())));
     }
 
     /** Cifra um conteúdo novo com a dek e grava. Usado por saveAll(). */
-    private void writeContent(String content) {
+    private void writeContent(String content) throws IOException {
         writeRaw(VaultCrypto.encrypt(content, dek));
     }
 
@@ -652,7 +1153,7 @@ public class PasswordStorage {
      * conteúdo em si não precisa ser descriptografado nem recifrado nesses
      * casos.
      */
-    private void rewriteKeepingContent() {
+    private void rewriteKeepingContent() throws IOException {
         writeRaw(this.encryptedPayload);
     }
 
@@ -670,7 +1171,7 @@ public class PasswordStorage {
      * cópia do MESMO conteúdo já novo, fechando essa janela: a credencial
      * revogada para de funcionar imediatamente, nos dois arquivos.
      */
-    private void rewriteKeepingContentInvalidatingBackup() {
+    private void rewriteKeepingContentInvalidatingBackup() throws IOException {
         rewriteKeepingContent();
         rewriteKeepingContent();
     }
@@ -681,16 +1182,22 @@ public class PasswordStorage {
      * A gravação é feita num arquivo temporário e só depois movida por cima do
      * cofre, com uma cópia do anterior em vault.bak. Assim, uma queda de energia
      * no meio da escrita nunca deixa o cofre pela metade.
+     *
+     * O payload em memória só passa a ser o novo DEPOIS que o move deu certo:
+     * se qualquer passo falhar, o objeto continua igual ao arquivo em disco.
      */
-    private void writeRaw(byte[] payload) {
-        this.encryptedPayload = payload;
+    private void writeRaw(byte[] payload) throws IOException {
         byte[] fileBytes = buildV2(payload);
 
         Path temporaryFile = vaultFile.resolveSibling("vault.dat.tmp");
         try {
             Files.write(temporaryFile, fileBytes);
             if (Files.exists(vaultFile)) {
-                Files.copy(vaultFile, backupVaultFile, StandardCopyOption.REPLACE_EXISTING);
+                // Copia só os BYTES: Files.copy levaria junto atributos do
+                // vault.dat (no Windows, "somente leitura"), e um vault.bak
+                // somente leitura travaria todos os saves seguintes mesmo
+                // depois de o vault.dat ser liberado.
+                Files.write(backupVaultFile, Files.readAllBytes(vaultFile));
             }
             try {
                 Files.move(temporaryFile, vaultFile,
@@ -698,8 +1205,7 @@ public class PasswordStorage {
             } catch (AtomicMoveNotSupportedException e) {
                 Files.move(temporaryFile, vaultFile, StandardCopyOption.REPLACE_EXISTING);
             }
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
+            this.encryptedPayload = payload;
         } finally {
             try {
                 Files.deleteIfExists(temporaryFile);
@@ -712,8 +1218,12 @@ public class PasswordStorage {
     /**
      * Lê o antigo passwords.txt em texto puro, se existir, para não perder
      * dados de quem já usava a versão anterior do app.
+     *
+     * Se ele existir mas não puder ser lido (permissão, encoding, linha fora
+     * do formato), lança LegacyImportException em vez de devolver uma lista
+     * vazia: o chamador (createNew) apagaria o arquivo logo depois.
      */
-    private List<PasswordEntry> importLegacyEntries() {
+    private List<PasswordEntry> importLegacyEntries() throws LegacyImportException {
         List<PasswordEntry> entries = new ArrayList<>();
         if (!Files.exists(legacyPlainTextFile)) {
             return entries;
@@ -725,9 +1235,7 @@ public class PasswordStorage {
                 }
             }
         } catch (IOException | RuntimeException e) {
-            // Se o arquivo antigo estiver corrompido, seguimos com o cofre
-            // vazio em vez de impedir o app de abrir.
-            return new ArrayList<>();
+            throw new LegacyImportException(legacyPlainTextFile, e);
         }
         return entries;
     }

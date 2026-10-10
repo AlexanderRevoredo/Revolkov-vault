@@ -45,7 +45,8 @@ public class UserPreferences {
     private static final String BLOCKED_UNTIL_KEY = "unlock.blockedUntil";
 
     // Lembrete de backup (ver MainApp.checkBackupReminder). "pendingSince" é o
-    // instante da PRIMEIRA credencial nova criada depois do último backup —
+    // instante da PRIMEIRA alteração que o último backup não tem (credencial
+    // nova, senha trocada ou importação — ver BackupPolicy) —
     // fica em 0 enquanto não houver nada de novo para proteger. "lastAt" é
     // quando o usuário fez (ou restaurou) um backup pela última vez.
     private static final String BACKUP_LAST_AT_KEY = "backup.lastAt";
@@ -54,8 +55,10 @@ public class UserPreferences {
     // Verificação de senhas vazadas (ver MainApp e PwnedPasswordsClient).
     // "mode" vem DESLIGADA por padrão ("never"): essa checagem faz uma consulta
     // de rede a um serviço externo — o oposto da proposta local do cofre —
-    // então só roda depois de o usuário escolher explicitamente. "lastAt" é o
-    // instante da última verificação concluída com sucesso; 0 = nunca.
+    // então só roda depois de o usuário escolher explicitamente. "lastAt" é
+    // LEGADO: o instante da última verificação agora mora no resumo gravado
+    // dentro do cofre (LeakCheckSummary); a chave só é lida, como reserva
+    // para o agendamento de quem verificou antes de o resumo existir.
     private static final String LEAKCHECK_MODE_KEY = "leakcheck.mode";
     private static final String LEAKCHECK_LAST_AT_KEY = "leakcheck.lastAt";
     private static final Set<String> LEAKCHECK_MODES = Set.of("never", "manual", "weekly", "monthly");
@@ -215,9 +218,9 @@ public class UserPreferences {
 
     /**
      * Marca o início de uma pendência de backup, MAS só se ainda não houver
-     * uma em andamento — é a data da credencial nova MAIS ANTIGA ainda não
-     * salva em backup que importa para o lembrete dos 30 dias, não a mais
-     * recente.
+     * uma em andamento — é a data da alteração MAIS ANTIGA ainda não salva em
+     * backup que importa para o lembrete dos 30 dias, não a mais recente.
+     * Quem decide se uma alteração conta é BackupPolicy.
      */
     public static void markBackupPendingIfNeeded() {
         if (loadBackupPendingSince() == 0) {
@@ -251,13 +254,9 @@ public class UserPreferences {
         write(LEAKCHECK_MODE_KEY, mode);
     }
 
-    /** Instante (epoch millis) da última verificação de vazamentos concluída; 0 = nunca. */
+    /** Legado (ver LEAKCHECK_LAST_AT_KEY): instante gravado por versões anteriores; 0 = nunca. */
     public static long loadLastLeakCheckAt() {
         return readNumber(LEAKCHECK_LAST_AT_KEY);
-    }
-
-    public static void saveLastLeakCheckAt(long epochMillis) {
-        write(LEAKCHECK_LAST_AT_KEY, Long.toString(Math.max(0, epochMillis)));
     }
 
     /** Minutos até o auto-lock (0 = desativado, teto de 120). Padrão: 5. */
@@ -277,6 +276,27 @@ public class UserPreferences {
         write(AUTOLOCK_MIN_KEY, Integer.toString(Math.max(0, Math.min(120, minutes))));
     }
 
+    // Segundos até a senha copiada sair da área de transferência (ver
+    // ClipboardGuard). Só os valores de ClipboardGuard.DELAY_OPTIONS_SECONDS;
+    // qualquer outro cai no padrão de 1 minuto.
+    private static final String CLIPBOARD_CLEAR_KEY = "clipboard.clearSeconds";
+
+    public static int loadClipboardClearSeconds() {
+        String saved = read().getProperty(CLIPBOARD_CLEAR_KEY);
+        if (saved == null) {
+            return ClipboardGuard.DEFAULT_DELAY_SECONDS;
+        }
+        try {
+            return ClipboardGuard.sanitizeDelay(Integer.parseInt(saved.trim()));
+        } catch (NumberFormatException e) {
+            return ClipboardGuard.DEFAULT_DELAY_SECONDS;
+        }
+    }
+
+    public static void saveClipboardClearSeconds(int seconds) {
+        write(CLIPBOARD_CLEAR_KEY, Integer.toString(ClipboardGuard.sanitizeDelay(seconds)));
+    }
+
     // Mostrar ou não a conta (e-mail/usuário) embaixo do nome, na lista de
     // credenciais. Padrão: mostrar (o comportamento de sempre). Quem prefere a
     // lista mais limpa — ou não quer o e-mail à vista de quem olhar a tela —
@@ -289,6 +309,41 @@ public class UserPreferences {
 
     public static void saveShowAccountInList(boolean show) {
         write(LIST_SHOW_ACCOUNT_KEY, Boolean.toString(show));
+    }
+
+    // Opções do gerador que NÃO são gravadas em cada credencial (isso mudaria
+    // o formato do cofre): excluir ambíguos, modo frase-senha e nº de palavras.
+    private static final String GEN_NO_AMBIGUOUS_KEY = "generator.excludeAmbiguous";
+    private static final String GEN_PASSPHRASE_KEY = "generator.passphrase";
+    private static final String GEN_WORDS_KEY = "generator.words";
+
+    public static boolean loadGeneratorExcludeAmbiguous() {
+        return "true".equals(read().getProperty(GEN_NO_AMBIGUOUS_KEY));
+    }
+
+    public static void saveGeneratorExcludeAmbiguous(boolean exclude) {
+        write(GEN_NO_AMBIGUOUS_KEY, Boolean.toString(exclude));
+    }
+
+    public static boolean loadGeneratorPassphrase() {
+        return "true".equals(read().getProperty(GEN_PASSPHRASE_KEY));
+    }
+
+    public static void saveGeneratorPassphrase(boolean passphrase) {
+        write(GEN_PASSPHRASE_KEY, Boolean.toString(passphrase));
+    }
+
+    /** Palavras da frase-senha, entre PasswordGenerator.MIN_WORDS e MAX_WORDS (padrão 6). */
+    public static int loadGeneratorWords() {
+        long saved = readNumber(GEN_WORDS_KEY);
+        if (saved < PasswordGenerator.MIN_WORDS || saved > PasswordGenerator.MAX_WORDS) {
+            return 6;
+        }
+        return (int) saved;
+    }
+
+    public static void saveGeneratorWords(int words) {
+        write(GEN_WORDS_KEY, Integer.toString(words));
     }
 
     // Frase de recuperação (ver MainApp e PasswordStorage.generateRecoveryPhrase).

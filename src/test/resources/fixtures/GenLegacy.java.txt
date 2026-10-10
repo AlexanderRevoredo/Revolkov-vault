@@ -1,0 +1,94 @@
+import org.bouncycastle.crypto.generators.Argon2BytesGenerator;
+import org.bouncycastle.crypto.params.Argon2Parameters;
+
+import javax.crypto.Cipher;
+import javax.crypto.SecretKeyFactory;
+import javax.crypto.spec.GCMParameterSpec;
+import javax.crypto.spec.PBEKeySpec;
+import javax.crypto.spec.SecretKeySpec;
+import java.io.ByteArrayOutputStream;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.SecureRandom;
+
+/**
+ * Gera cofres SINTÉTICOS nos formatos antigos, SEM usar o código do app (só a
+ * criptografia do JDK e o Argon2 do Bouncy Castle), seguindo a descrição dos
+ * formatos em PasswordStorage. Dados fictícios. Uso: GenLegacy <pastaSaida>
+ */
+public class GenLegacy {
+    static final SecureRandom RND = new SecureRandom();
+
+    // Linhas no formato antigo de 8 campos (sem url/notas), já com escape:
+    // \\ = barra, \| = pipe, \n = quebra de linha.
+    static final String LINES_8 = String.join("\n",
+            "Netflix|ana@example.com|S3nh@\\|com\\\\barra|true|true|true|true|16",
+            "Banco Ç|joão.silva|pässwörd-ção\\nlinha2|true|false|true|false|12",
+            "Conta sem login||só-senha ñandú 🔐|false|true|false|false|20");
+    // Formato v1 com linhas de 10 campos (url + notas), uma com campos vazios.
+    static final String LINES_10 = String.join("\n",
+            "GitHub|dev|x\\|y\\\\z|false|true|false|true|20|github.com|nota\\r\\ncom CRLF e ação",
+            "Vazio|conta||true|true|true|true|14||",
+            "Steam|jogador_teste|Tz8!qW3@nB6#|true|true|true|true|12|https://store.example.net|linha 1\\nlinha 2 \\| pipe");
+
+    public static void main(String[] args) throws Exception {
+        Path out = Path.of(args[0]);
+        Files.createDirectories(out);
+
+        // 1) Formato mais antigo, sem cabeçalho: [salt 16][IV 12][dados+tag], PBKDF2 65536.
+        byte[] salt = random(16);
+        byte[] key = pbkdf2("Fixture-Legado-0!", salt, 65536);
+        write(out.resolve("pre-cabecalho-pbkdf2.dat"), concat(salt, gcm(key, LINES_8)));
+
+        // 2) v1 com PBKDF2: [RVKV][1][alg=1][p1=65536][0][0][salt][IV+dados+tag].
+        salt = random(16);
+        key = pbkdf2("Fixture-Legado-1!", salt, 65536);
+        write(out.resolve("v1-pbkdf2.dat"), concat(header(1, 65536, 0, 0), salt, gcm(key, LINES_8)));
+
+        // 3) v1 com Argon2id e parâmetros DIFERENTES dos atuais (m=16 MiB, t=2):
+        //    obriga o app a usar os parâmetros gravados no arquivo.
+        salt = random(16);
+        key = argon2("Fixture-Legado-2!", salt, 16384, 2, 1);
+        write(out.resolve("v1-argon2id.dat"), concat(header(2, 16384, 2, 1), salt, gcm(key, LINES_10)));
+        System.out.println("ok " + out);
+    }
+
+    static byte[] header(int alg, int a, int b, int c) {
+        ByteBuffer bb = ByteBuffer.allocate(4 + 1 + 1 + 12);
+        bb.put(new byte[]{'R', 'V', 'K', 'V'}).put((byte) 1).put((byte) alg).putInt(a).putInt(b).putInt(c);
+        return bb.array();
+    }
+
+    static byte[] gcm(byte[] key, String text) throws Exception {
+        byte[] iv = random(12);
+        Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
+        c.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(key, "AES"), new GCMParameterSpec(128, iv));
+        return concat(iv, c.doFinal(text.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    static byte[] pbkdf2(String pw, byte[] salt, int iterations) throws Exception {
+        return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+                .generateSecret(new PBEKeySpec(pw.toCharArray(), salt, iterations, 256)).getEncoded();
+    }
+
+    static byte[] argon2(String pw, byte[] salt, int memKiB, int passes, int par) {
+        Argon2BytesGenerator g = new Argon2BytesGenerator();
+        g.init(new Argon2Parameters.Builder(Argon2Parameters.ARGON2_id).withVersion(Argon2Parameters.ARGON2_VERSION_13)
+                .withMemoryAsKB(memKiB).withIterations(passes).withParallelism(par).withSalt(salt).build());
+        byte[] k = new byte[32];
+        g.generateBytes(pw.getBytes(StandardCharsets.UTF_8), k);
+        return k;
+    }
+
+    static byte[] random(int n) { byte[] b = new byte[n]; RND.nextBytes(b); return b; }
+
+    static byte[] concat(byte[]... parts) throws Exception {
+        ByteArrayOutputStream o = new ByteArrayOutputStream();
+        for (byte[] p : parts) o.write(p);
+        return o.toByteArray();
+    }
+
+    static void write(Path p, byte[] b) throws Exception { Files.write(p, b); System.out.println(p.getFileName() + " " + b.length + " B"); }
+}

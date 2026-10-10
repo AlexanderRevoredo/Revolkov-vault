@@ -1,0 +1,20 @@
+# Texto sempre com LF, no repositório e na pasta de trabalho (Windows
+# incluso): é como os arquivos já estão, e evita diffs gigantes só de
+# quebra de linha quando um editor ou script troca LF por CRLF.
+* text=auto eol=lf
+
+# Scripts do Windows ficam com CRLF.
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+
+# Binários: nunca converter.
+*.dat  binary
+*.rvkv binary
+*.png  binary
+*.bmp  binary
+*.ico  binary
+*.otf  binary
+*.pdf  binary
+*.exe  binary
+*.jar  binary

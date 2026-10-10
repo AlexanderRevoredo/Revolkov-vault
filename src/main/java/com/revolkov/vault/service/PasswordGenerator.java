@@ -1,6 +1,8 @@
 package com.revolkov.vault.service;
 
 import java.security.SecureRandom;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Responsável só por UMA coisa: gerar senhas aleatórias.
@@ -16,37 +18,93 @@ public class PasswordGenerator {
     private static final String NUMBERS = "0123456789";
     private static final String SYMBOLS = "!@#$%^&*()-_=+[]{}";
 
+    /** Fáceis de confundir ao ler ou digitar: 0/O, 1/l/I. */
+    public static final String AMBIGUOUS = "0O1lI";
+
+    public static final int MIN_WORDS = 4;
+    public static final int MAX_WORDS = 10;
+
     // SecureRandom (em vez do Random comum) gera números aleatórios mais
     // difíceis de prever — importante quando o resultado é usado como senha.
     private final SecureRandom random = new SecureRandom();
 
-    /**
-     * Gera uma senha com o tamanho pedido, sorteando caracteres apenas dos
-     * grupos marcados como "true". Lança IllegalArgumentException se nenhum
-     * grupo foi selecionado (não tem como gerar senha sem nenhum caractere
-     * disponível) ou se o tamanho pedido for inválido.
-     */
     public String generate(int length, boolean useUpper, boolean useLower, boolean useNumbers, boolean useSymbols) {
-        // Monta o "pool" final juntando só os grupos que o usuário marcou.
-        StringBuilder pool = new StringBuilder();
-        if (useUpper) pool.append(UPPER);
-        if (useLower) pool.append(LOWER);
-        if (useNumbers) pool.append(NUMBERS);
-        if (useSymbols) pool.append(SYMBOLS);
+        return generate(length, useUpper, useLower, useNumbers, useSymbols, false);
+    }
 
-        if (pool.isEmpty()) {
+    /**
+     * Gera uma senha com o tamanho pedido, com AO MENOS um caractere de cada
+     * grupo marcado (depois embaralhada, para esses não ficarem sempre no
+     * começo). Lança IllegalArgumentException se nenhum grupo foi
+     * selecionado ou se o tamanho não comporta um de cada grupo.
+     */
+    public String generate(int length, boolean useUpper, boolean useLower, boolean useNumbers, boolean useSymbols,
+                           boolean excludeAmbiguous) {
+        List<String> groups = new ArrayList<>(4);
+        if (useUpper) groups.add(strip(UPPER, excludeAmbiguous));
+        if (useLower) groups.add(strip(LOWER, excludeAmbiguous));
+        if (useNumbers) groups.add(strip(NUMBERS, excludeAmbiguous));
+        if (useSymbols) groups.add(strip(SYMBOLS, excludeAmbiguous));
+
+        if (groups.isEmpty()) {
             throw new IllegalArgumentException("Selecione ao menos um tipo de caractere.");
         }
-        if (length <= 0) {
-            throw new IllegalArgumentException("O tamanho da senha deve ser maior que zero.");
+        if (length < groups.size()) {
+            throw new IllegalArgumentException("O tamanho da senha não comporta um caractere de cada tipo.");
         }
+        String pool = String.join("", groups);
 
-        // Sorteia, um por um, um caractere aleatório do pool, "length" vezes.
-        StringBuilder password = new StringBuilder(length);
-        for (int i = 0; i < length; i++) {
-            int index = random.nextInt(pool.length());
-            password.append(pool.charAt(index));
+        char[] password = new char[length];
+        // Um de cada grupo marcado...
+        for (int i = 0; i < groups.size(); i++) {
+            String group = groups.get(i);
+            password[i] = group.charAt(random.nextInt(group.length()));
         }
-        return password.toString();
+        // ...o resto sorteado do conjunto todo...
+        for (int i = groups.size(); i < length; i++) {
+            password[i] = pool.charAt(random.nextInt(pool.length()));
+        }
+        // ...e embaralha (Fisher-Yates), para as posições não serem previsíveis.
+        for (int i = length - 1; i > 0; i--) {
+            int j = random.nextInt(i + 1);
+            char tmp = password[i];
+            password[i] = password[j];
+            password[j] = tmp;
+        }
+        return new String(password);
+    }
+
+    /**
+     * Frase-senha: {@code words} palavras sorteadas da lista BIP-39 (2048
+     * palavras, 11 bits cada), separadas por "-". Com {@code capitalize}, cada
+     * palavra começa com maiúscula; com {@code addNumber}, um algarismo vai no
+     * fim — para sites que exigem esses tipos.
+     */
+    public String generatePassphrase(int words, boolean capitalize, boolean addNumber) {
+        if (words < MIN_WORDS || words > MAX_WORDS) {
+            throw new IllegalArgumentException("Número de palavras fora do intervalo.");
+        }
+        List<String> wordlist = RecoveryPhrase.wordlist();
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < words; i++) {
+            if (i > 0) sb.append('-');
+            String word = wordlist.get(random.nextInt(wordlist.size()));
+            sb.append(capitalize ? Character.toUpperCase(word.charAt(0)) + word.substring(1) : word);
+        }
+        if (addNumber) {
+            sb.append(NUMBERS.charAt(random.nextInt(NUMBERS.length())));
+        }
+        return sb.toString();
+    }
+
+    private static String strip(String group, boolean excludeAmbiguous) {
+        if (!excludeAmbiguous) {
+            return group;
+        }
+        StringBuilder sb = new StringBuilder(group.length());
+        for (char c : group.toCharArray()) {
+            if (AMBIGUOUS.indexOf(c) < 0) sb.append(c);
+        }
+        return sb.toString();
     }
 }

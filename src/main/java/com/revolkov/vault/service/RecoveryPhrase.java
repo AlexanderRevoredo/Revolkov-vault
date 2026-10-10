@@ -19,9 +19,8 @@ import java.util.Locale;
  * esta frase, do mesmo jeito que o slot da senha mestre embrulha com a senha.
  *
  * A lista de 2048 palavras é o texto padrão do BIP-39 (repositório
- * bitcoin/bips no GitHub, domínio público — um padrão técnico, não uma marca:
- * zero risco de direito autoral, diferente da situação dos logotipos em
- * BrandIcons), embutida em /wordlists/bip39-english.txt. Nenhuma chamada de
+ * bitcoin/bips no GitHub, domínio público — um padrão técnico, não uma
+ * marca), embutida em /wordlists/bip39-english.txt. Nenhuma chamada de
  * rede: mesmo princípio de sempre.
  */
 public final class RecoveryPhrase {
@@ -85,6 +84,11 @@ public final class RecoveryPhrase {
             }
         }
         return words;
+    }
+
+    /** A lista BIP-39 inteira (2048 palavras, imutável) — reaproveitada pelo gerador de frase-senha. */
+    static List<String> wordlist() {
+        return WORDS;
     }
 
     private static List<String> loadWordlist() {
