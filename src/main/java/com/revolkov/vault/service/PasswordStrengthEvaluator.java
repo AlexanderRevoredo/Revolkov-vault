@@ -1,4 +1,4 @@
-package org.example.service;
+package com.revolkov.vault.service;
 
 /**
  * Calcula, de forma simples (heurística, não é ciência exata), quão "forte"

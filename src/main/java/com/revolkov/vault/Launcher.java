@@ -1,4 +1,4 @@
-package org.example;
+package com.revolkov.vault;
 
 /**
  * Existe só por causa de um detalhe chato do empacotamento do JavaFX:

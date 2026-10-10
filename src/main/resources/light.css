@@ -1,0 +1,179 @@
+/*
+ * Tema claro (opcional) do REVOLKOV VAULT.
+ *
+ * O style.css continua sendo a base: este arquivo é carregado DEPOIS dele
+ * (ver MainApp.applyTheme) e só sobrescreve as cores.
+ *
+ * Régua de tons, do mais claro para o mais escuro:
+ *
+ *   #ffffff  superfícies principais (cartões, campos, tabela, seletores)
+ *   #f7f9fc  linhas ímpares da tabela (zebra), hovers muito suaves
+ *   #f4f6f9  fundo da janela e dos diálogos
+ *   #eef1f5  trilha lateral e faixas secundárias (cabeçalho de tabela, topo de diálogo)
+ *   #dfe4ec  divisórias e contornos discretos
+ *   #c3ccd9  contorno de campo de entrada (precisa de mais contraste que uma divisória)
+ *
+ * Esta versão é deliberadamente quase branca: superfícies brancas, janela
+ * levemente fora do branco e a barra lateral só um degrau mais cinza. O azul
+ * (#125c93) fica reservado para interação — item de nav ativo, foco, botões,
+ * links. O contraste vem do texto e dos azuis, não de escurecer as áreas
+ * grandes.
+ */
+
+.root { -fx-background-color: #f4f6f9; -fx-focus-color: #125c93; -fx-faint-focus-color: rgba(18, 92, 147, 0.22); }
+.label { -fx-text-fill: #111b2b; }
+.app-title { -fx-text-fill: #0b1526; }
+.app-subtitle { -fx-text-fill: #125e97; }
+
+/* Cartão do formulário e barra de status no tema claro (style.css é a base). */
+.form-card { -fx-background-color: #ffffff; -fx-border-color: #dfe4ec; }
+.status-bar { -fx-background-color: #eef1f5; -fx-border-color: #dfe4ec transparent transparent transparent; }
+.empty-title { -fx-text-fill: #2a3647; }
+.empty-hint { -fx-text-fill: #5a6577; }
+.kbd { -fx-background-color: #eef1f5; -fx-border-color: #c3ccd9; -fx-text-fill: #0d5288; }
+.shortcuts-group { -fx-text-fill: #0d5288; }
+
+.text-field, .password-field {
+    -fx-background-color: #ffffff;
+    -fx-text-fill: #0f1828;
+    -fx-prompt-text-fill: #6a7482;
+    -fx-border-color: #c3ccd9;
+}
+.text-area { -fx-background-color: #ffffff; -fx-text-fill: #0f1828; -fx-prompt-text-fill: #6a7482; -fx-border-color: #c3ccd9; }
+.text-area .content { -fx-background-color: #ffffff; }
+.spinner .text-field { -fx-background-color: #ffffff; -fx-text-fill: #0f1828; -fx-border-color: #c3ccd9; }
+.spinner .increment-arrow-button, .spinner .decrement-arrow-button { -fx-background-color: #eef1f5; -fx-border-color: #c3ccd9; }
+.spinner .increment-arrow-button:hover, .spinner .decrement-arrow-button:hover { -fx-background-color: #dfe7f2; }
+.spinner .increment-arrow, .spinner .decrement-arrow { -fx-background-color: #125c93; }
+
+.button { -fx-background-color: #125c93; -fx-text-fill: white; }
+.button:hover { -fx-background-color: #1b7cc4; }
+.button-primary { -fx-background-color: #0f6bb0; }
+.button-primary:hover { -fx-background-color: #1b7cc4; }
+.button-eye, .button-outline { -fx-background-color: #ffffff; -fx-border-color: #125c93; -fx-text-fill: #125c93; }
+.button-eye:hover, .button-outline:hover { -fx-background-color: #e6f0fa; }
+.button-ghost { -fx-background-color: transparent; -fx-text-fill: #4a5568; }
+.button-ghost:hover { -fx-background-color: #e4e9f0; -fx-text-fill: #0f1828; }
+
+.check-box { -fx-text-fill: #111b2b; }
+.check-box .box { -fx-background-color: #ffffff; -fx-border-color: #66748a; }
+.check-box:hover .box { -fx-border-color: #125c93; }
+.check-box:selected .box { -fx-background-color: #125c93; -fx-border-color: #125c93; }
+
+.radio-button { -fx-text-fill: #111b2b; }
+.radio-button .radio { -fx-background-color: #ffffff; -fx-border-color: #66748a; }
+.radio-button:hover .radio { -fx-border-color: #125c93; }
+.radio-button:selected .radio { -fx-background-color: #125c93; -fx-border-color: #125c93; }
+.radio-button:selected .dot { -fx-background-color: #ffffff; }
+
+.reset-link { -fx-text-fill: #5a6577; }
+.reset-link:hover { -fx-text-fill: #125c93; }
+.reset-link:visited { -fx-text-fill: #5a6577; }
+
+.progress-bar > .track { -fx-background-color: #eef1f5; -fx-border-color: #c3ccd9; }
+.table-view { -fx-background-color: #ffffff; -fx-control-inner-background: #ffffff; }
+.table-view .column-header-background, .table-view .column-header, .table-view .filler { -fx-background-color: #eef1f5; }
+.table-view .column-header .label { -fx-text-fill: #0d5288; }
+.table-row-cell { -fx-background-color: #ffffff; -fx-text-fill: #0f1828; }
+.table-row-cell:odd { -fx-background-color: #f7f9fc; }
+.table-row-cell:hover { -fx-background-color: #eef2f7; }
+.table-row-cell:selected:hover { -fx-background-color: #1b6fae; }
+.table-view .table-cell { -fx-text-fill: #0f1828; }
+
+/* ATENÇÃO À ORDEM: esta regra PRECISA vir depois de .table-row-cell:odd.
+ *
+ * O style.css já define .table-row-cell:selected, mas ele é carregado ANTES
+ * deste arquivo. Como ".table-row-cell:odd" e ".table-row-cell:selected" têm
+ * exatamente a mesma especificidade (uma classe + uma pseudo-classe), o
+ * desempate é pela ordem — e o :odd daqui vencia o :selected de lá.
+ */
+.table-row-cell:selected { -fx-background-color: #125c93; }
+.table-row-cell:selected .table-cell { -fx-text-fill: #ffffff; }
+
+.dialog-pane { -fx-background-color: #f4f6f9; }
+.dialog-pane .header-panel { -fx-background-color: #eef1f5; }
+.dialog-pane .header-panel .label, .dialog-pane .content.label { -fx-text-fill: #0f1828; }
+
+.theme-toggle { -fx-background-color: #ffffff; -fx-border-color: #125c93; -fx-text-fill: #125c93; }
+.theme-toggle:hover { -fx-background-color: #e6f0fa; -fx-border-color: #0e5087; }
+.combo-box { -fx-background-color: #ffffff; -fx-border-color: #c3ccd9; }
+.combo-box:focused { -fx-border-color: #125c93; }
+.combo-box .list-cell { -fx-text-fill: #0f1828; }
+.combo-box > .arrow-button > .arrow { -fx-background-color: #125c93; }
+.language-selector { -fx-background-color: #ffffff; -fx-border-color: #125c93; }
+.language-selector:hover { -fx-background-color: #e6f0fa; }
+.language-selector .list-cell { -fx-text-fill: #125c93; }
+.language-selector .arrow { -fx-background-color: #125c93; }
+.combo-box-popup .list-view { -fx-background-color: #ffffff; -fx-border-color: #125c93; }
+.combo-box-popup .list-cell { -fx-background-color: #ffffff; -fx-text-fill: #0f1828; }
+.combo-box-popup .list-cell:hover { -fx-background-color: #e6f0fa; -fx-text-fill: #0f1828; }
+
+/* Mensagem de sucesso: o verde do tema escuro (#4ade80) some num fundo claro. */
+.status-success { -fx-text-fill: #10682f; }
+.status-neutral { -fx-text-fill: #4a5568; }
+
+/* Barra de rolagem no tema claro: mesma forma definida em style.css. */
+.scroll-bar:vertical > .thumb, .scroll-bar:horizontal > .thumb { -fx-background-color: #c0c9d6; }
+.scroll-bar > .thumb:hover { -fx-background-color: #a4afbf; }
+.scroll-bar > .thumb:pressed { -fx-background-color: #125c93; }
+
+/* Barra de menu e painel de opções no tema claro (style.css é a base). */
+.menu-bar { -fx-background-color: #eef1f5; -fx-border-color: transparent transparent #dfe4ec transparent; }
+.menu-bar .label { -fx-text-fill: #111b2b; }
+.menu-bar > .container > .menu-button:hover,
+.menu-bar > .container > .menu-button:focused,
+.menu-bar > .container > .menu-button:showing { -fx-background-color: #dfe7f2; }
+.context-menu { -fx-background-color: #ffffff; -fx-border-color: #125c93; }
+.menu-item .label { -fx-text-fill: #0f1828; }
+.menu-item:focused { -fx-background-color: #125c93; }
+.menu-item:focused .label { -fx-text-fill: white; }
+
+.options-pane > .title { -fx-background-color: #ffffff; -fx-border-color: #c3ccd9; }
+.options-pane > .title:hover { -fx-background-color: #e6f0fa; }
+.options-pane > .title > .text { -fx-fill: #0d5288; }
+.options-pane > .title > .arrow-button > .arrow { -fx-background-color: #125c93; }
+
+/* --- Shell de 3 painéis: tema claro (style.css é a base) --- */
+.nav-rail { -fx-background-color: #eef1f5; -fx-border-color: transparent #dfe4ec transparent transparent; }
+.nav-brand { -fx-text-fill: #0b1526; }
+.nav-divider { -fx-background-color: #dfe4ec; }
+.nav-item { -fx-background-color: transparent; -fx-text-fill: #3a4657; }
+.nav-item:hover { -fx-background-color: #e0e5ee; -fx-text-fill: #0f1828; }
+.nav-item:active { -fx-background-color: #125c93; -fx-text-fill: white; }
+.nav-lock { -fx-background-color: transparent; -fx-border-color: #c3ccd9; -fx-text-fill: #0f1828; }
+.nav-lock:hover { -fx-background-color: #e0e5ee; -fx-border-color: #125c93; }
+
+.page-host { -fx-background-color: #f4f6f9; }
+.page-bar { -fx-border-color: transparent transparent #dfe4ec transparent; }
+.page-title { -fx-text-fill: #0b1526; }
+.page-subtitle { -fx-text-fill: #4a5568; }
+
+.list-column { -fx-border-color: transparent #dfe4ec transparent transparent; }
+.credential-list .list-cell:filled:hover { -fx-background-color: #eef2f7; }
+.credential-list .list-cell:filled:selected { -fx-background-color: #dcebf8; -fx-border-color: #125c93 transparent transparent transparent; }
+.cell-name { -fx-text-fill: #0f1828; }
+.cell-account { -fx-text-fill: #5a6577; }
+
+.detail-area { -fx-background-color: #f4f6f9; }
+.detail-title { -fx-text-fill: #0b1526; }
+.detail-kind { -fx-text-fill: #4a5568; }
+.detail-more { -fx-background-color: transparent; -fx-border-color: #c3ccd9; -fx-text-fill: #0f1828; }
+.detail-card { -fx-background-color: #ffffff; -fx-border-color: #dfe4ec; }
+.detail-field-label { -fx-text-fill: #4a5568; }
+.detail-value { -fx-text-fill: #0f1828; }
+.detail-value-mono { -fx-text-fill: #0f1828; }
+.detail-notes { -fx-text-fill: #0f1828; }
+.detail-leak { -fx-text-fill: #4a5568; }
+
+.field-label { -fx-text-fill: #2a3647; }
+.icon-button { -fx-background-color: transparent; -fx-border-color: #c3ccd9; -fx-text-fill: #0f1828; }
+.icon-button:hover { -fx-background-color: #e6f0fa; -fx-border-color: #125c93; }
+
+.detail-leak-pwned { -fx-text-fill: #b5480f; }
+
+.field-help { -fx-text-fill: #4a5568; }
+.security-result { -fx-text-fill: #0f1828; }
+.security-result-pwned { -fx-text-fill: #b5480f; -fx-font-weight: bold; }
+
+/* Separadores dentro do cartão de detalhes: quase invisíveis, só um respiro. */
+.detail-card .separator .line { -fx-border-color: #edf0f4 transparent transparent transparent; }

@@ -16,10 +16,33 @@
 .root {
     -fx-background-color: #0b0f1a;
     -fx-font-family: "Segoe UI", sans-serif;
+    /* Foco por teclado bem visível (acessibilidade): sem isto o anel de foco
+       do tema Modena quase some no fundo escuro. */
+    -fx-focus-color: #3aa8ff;
+    -fx-faint-focus-color: rgba(58, 168, 255, 0.24);
 }
 
 .label {
     -fx-text-fill: #d7dce3;
+}
+
+/* --- Cartão do formulário: separa "compor uma credencial" da lista abaixo. --- */
+.form-card {
+    -fx-background-color: #0e1422;
+    -fx-border-color: #1c2740;
+    -fx-border-width: 1px;
+    -fx-border-radius: 8px;
+    -fx-background-radius: 8px;
+    -fx-padding: 14px;
+}
+
+/* --- Barra de status fixa no rodapé da janela --- */
+.status-bar {
+    -fx-background-color: #0f1420;
+    -fx-border-color: #24304a transparent transparent transparent;
+    -fx-border-width: 1px 0 0 0;
+    -fx-padding: 7px 16px;
+    -fx-min-height: 30px;
 }
 
 /* Texto de erro pequeno usado dentro dos diálogos (senha mestre, etc.). */
@@ -48,13 +71,41 @@
     -fx-text-fill: #e8ecf1;
     -fx-prompt-text-fill: #6b7688; /* cor do texto de dica (placeholder) */
     -fx-border-color: #24304a;
-    -fx-border-radius: 4px;
-    -fx-background-radius: 4px;
+    -fx-border-radius: 6px;
+    -fx-background-radius: 6px;
+    -fx-padding: 7px 10px; /* campos um pouco mais altos, respiram melhor */
     -fx-highlight-fill: #3aa8ff; /* cor de fundo ao selecionar texto */
 }
 
 .text-field:focused, .password-field:focused {
     -fx-border-color: #3aa8ff;
+    -fx-border-width: 1.4px;
+}
+
+/* --- Campo de notas (TextArea): o Modena traz um fundo claro por padrão --- */
+.text-area {
+    -fx-background-color: #131a2a;
+    -fx-text-fill: #e8ecf1;
+    -fx-prompt-text-fill: #6b7688;
+    -fx-border-color: #24304a;
+    -fx-border-radius: 6px;
+    -fx-background-radius: 6px;
+    -fx-highlight-fill: #3aa8ff;
+}
+
+.text-area .content {
+    -fx-background-color: #131a2a;
+}
+
+.text-area:focused {
+    -fx-border-color: #3aa8ff;
+    -fx-border-width: 1.4px;
+}
+
+.text-area .scroll-pane,
+.text-area .scroll-pane > .viewport,
+.text-area .scroll-pane > .viewport > .content {
+    -fx-background-color: transparent;
 }
 
 /* --- Spinner (campo de "Tamanho:" da senha, com setinhas) --- */
@@ -86,12 +137,17 @@
     -fx-background-color: #3aa8ff;
 }
 
-/* --- Botões --- */
+/* --- Botões ---
+   Hierarquia: .button (+ .button-primary) = ação primária, azul preenchido.
+   .button-outline / .button-eye = secundária, contorno. .button-ghost =
+   terciária ("deixa pra lá"), só texto. .button-danger = destrutiva. */
 .button {
     -fx-background-color: #1f7fd6;
     -fx-text-fill: white;
     -fx-font-weight: bold;
-    -fx-background-radius: 4px;
+    -fx-font-size: 13.5px;
+    -fx-background-radius: 6px;
+    -fx-padding: 8px 16px;
     -fx-cursor: hand;
 }
 
@@ -102,7 +158,17 @@
 /* Aplica quando o botão está com disableProperty() = true (ver MainApp:
    editBtn/revealBtn/deleteBtn ficam desabilitados sem seleção na tabela). */
 .button:disabled {
-    -fx-opacity: 0.35;
+    -fx-opacity: 0.4;
+}
+
+/* Ação primária: herda o azul preenchido de .button. A classe existe para
+   marcar a intenção no código; o contraste com os botões de contorno ao lado
+   já basta para "puxar o olho". */
+.button-primary {
+    -fx-background-color: #2589e6;
+}
+.button-primary:hover {
+    -fx-background-color: #3aa8ff;
 }
 
 /* Estilo "perigo" (vermelho) usado só no botão Excluir, por ser destrutivo. */
@@ -114,20 +180,104 @@
     -fx-background-color: #ef4444;
 }
 
-/* Estilo com contorno (sem preenchimento) usado no botão "Ver senha" e no
-   botão de mostrar/ocultar senha, pra diferenciar de uma ação "normal". */
-.button-eye {
+/* Estilo com contorno (sem preenchimento), usado nas ações SECUNDÁRIAS, pra
+   diferenciar de uma ação primária (azul preenchido) e de uma destrutiva
+   (vermelha). O nome .button-eye nasceu no botão de mostrar/ocultar senha;
+   .button-outline é o mesmo visual com um nome que não amarra ao olho. */
+.button-eye, .button-outline {
     -fx-background-color: transparent;
     -fx-border-color: #3aa8ff;
     -fx-border-width: 1.5px;
-    -fx-border-radius: 4px;
-    -fx-background-radius: 4px;
+    -fx-border-radius: 6px;
+    -fx-background-radius: 6px;
     -fx-text-fill: #3aa8ff;
+    -fx-font-size: 13.5px;
+    -fx-padding: 8px 14px;
+    -fx-cursor: hand;
 }
 
-.button-eye:hover {
+.button-eye:hover, .button-outline:hover {
     -fx-background-color: rgba(58, 168, 255, 0.15);
 }
+
+/* Ação terciária "fantasma": só texto, para "Limpar" e afins. */
+.button-ghost {
+    -fx-background-color: transparent;
+    -fx-text-fill: #9aa4b6;
+    -fx-font-weight: normal;
+    -fx-font-size: 13.5px;
+    -fx-background-radius: 6px;
+    -fx-padding: 8px 16px;
+    -fx-cursor: hand;
+}
+
+.button-ghost:hover {
+    -fx-background-color: #1a2233;
+    -fx-text-fill: #e8ecf1;
+}
+
+/* Controle compacto de tema: usa apenas sol/lua; o texto explicativo fica no tooltip. */
+.theme-toggle {
+    -fx-min-width: 34px;
+    -fx-min-height: 34px;
+    -fx-max-width: 34px;
+    -fx-max-height: 34px;
+    -fx-padding: 0;
+    -fx-background-color: #131a2a;
+    -fx-border-color: #3aa8ff;
+    -fx-border-width: 1.5px;
+    -fx-background-radius: 17px;
+    -fx-border-radius: 17px;
+    -fx-text-fill: #77c4ff;
+    -fx-font-size: 16px;
+}
+
+.theme-toggle:hover {
+    -fx-background-color: #1d3858;
+    -fx-border-color: #8bd0ff;
+}
+
+/* ComboBox genérico (diálogo de importação). O .language-selector abaixo é
+   mais específico e continua com o visual arredondado dele. */
+.combo-box {
+    -fx-background-color: #131a2a;
+    -fx-border-color: #24304a;
+    -fx-border-width: 1px;
+    -fx-border-radius: 6px;
+    -fx-background-radius: 6px;
+}
+.combo-box:focused {
+    -fx-border-color: #3aa8ff;
+}
+.combo-box .list-cell {
+    -fx-background-color: transparent;
+    -fx-text-fill: #e8ecf1;
+    -fx-padding: 4px 8px;
+}
+.combo-box > .arrow-button {
+    -fx-background-color: transparent;
+}
+.combo-box > .arrow-button > .arrow {
+    -fx-background-color: #77c4ff;
+}
+
+/* Seletor de idioma integrado à paleta do cofre. */
+.language-selector {
+    -fx-background-color: #131a2a;
+    -fx-border-color: #3aa8ff;
+    -fx-border-width: 1.5px;
+    -fx-background-radius: 16px;
+    -fx-border-radius: 16px;
+    -fx-padding: 2px 8px;
+    -fx-font-weight: bold;
+}
+.language-selector:hover { -fx-background-color: #1d3858; }
+.language-selector .list-cell { -fx-background-color: transparent; -fx-text-fill: #b9dfff; }
+.language-selector .arrow-button { -fx-background-color: transparent; }
+.language-selector .arrow { -fx-background-color: #77c4ff; }
+.combo-box-popup .list-view { -fx-background-color: #131a2a; -fx-border-color: #3aa8ff; }
+.combo-box-popup .list-cell { -fx-background-color: #131a2a; -fx-text-fill: #d7dce3; }
+.combo-box-popup .list-cell:hover { -fx-background-color: #1f7fd6; }
 
 /* --- Checkboxes (Maiúsculas, Minúsculas, Números, Símbolos) --- */
 .check-box {
@@ -154,7 +304,62 @@
 }
 
 .check-box .mark {
+    -fx-background-color: transparent;
+}
+
+.check-box:selected .mark {
     -fx-background-color: white;
+}
+
+/* --- Radio buttons (opções da "Verificação de vazamentos") --- */
+/* Sem estas regras o texto herda uma cor escura do tema Modena e fica
+   ilegível sobre o fundo do diálogo. ".radio" é o círculo externo; ".dot" é
+   o ponto de dentro que aparece quando a opção está marcada. */
+.radio-button {
+    -fx-text-fill: #d7dce3;
+}
+
+.radio-button .radio {
+    -fx-background-color: #131a2a;
+    -fx-border-color: #4a5b7a;
+    -fx-border-width: 1.5px;
+    -fx-border-radius: 1em;
+    -fx-background-radius: 1em;
+}
+
+.radio-button:hover .radio {
+    -fx-border-color: #3aa8ff;
+}
+
+.radio-button:selected .radio {
+    -fx-background-color: #1f7fd6;
+    -fx-border-color: #3aa8ff;
+}
+
+.radio-button .dot {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+}
+
+.radio-button:selected .dot {
+    -fx-background-color: white;
+}
+
+/* --- Link discreto "Esqueci a senha mestre" (diálogo de desbloqueio) --- */
+/* De propósito apagado: é uma saída de emergência, não convida ao clique. */
+.reset-link {
+    -fx-text-fill: #6b7688;
+    -fx-border-color: transparent;
+    -fx-underline: true;
+    -fx-padding: 4 0 0 0;
+}
+
+.reset-link:hover {
+    -fx-text-fill: #3aa8ff;
+}
+
+.reset-link:visited {
+    -fx-text-fill: #6b7688;
 }
 
 /* --- Mensagens de status (embaixo dos botões do formulário) --- */
@@ -165,8 +370,41 @@
     -fx-font-weight: bold;
 }
 
+/* Cinza um pouco mais claro que antes (#8a94a6): melhora o contraste do
+   texto de status sobre o fundo quase preto da barra. */
 .status-neutral {
-    -fx-text-fill: #8a94a6;
+    -fx-text-fill: #9aa4b6;
+}
+
+/* --- Estado vazio da tabela (instrutivo) --- */
+.empty-title {
+    -fx-text-fill: #b9c2d0;
+    -fx-font-size: 13px;
+}
+
+.empty-hint {
+    -fx-text-fill: #6b7688;
+    -fx-font-size: 11.5px;
+}
+
+/* --- Janela "Atalhos do teclado" --- */
+/* .kbd desenha cada tecla como uma "keycap" para facilitar a leitura rápida. */
+.kbd {
+    -fx-background-color: #1a2233;
+    -fx-border-color: #3a4a6a;
+    -fx-border-width: 1px;
+    -fx-border-radius: 4px;
+    -fx-background-radius: 4px;
+    -fx-padding: 2px 8px;
+    -fx-text-fill: #b9dfff;
+    -fx-font-family: "Consolas", "Courier New", monospace;
+    -fx-font-size: 11.5px;
+}
+
+.shortcuts-group {
+    -fx-text-fill: #3aa8ff;
+    -fx-font-weight: bold;
+    -fx-font-size: 11px;
 }
 
 /* --- Barra de força da senha --- */
@@ -174,8 +412,8 @@
    (MainApp.updateStrengthIndicator), de acordo com o resultado calculado
    pelo PasswordStrengthEvaluator. Aqui só definimos o formato/tamanho. */
 .progress-bar {
-    -fx-min-height: 8px;
-    -fx-max-height: 8px;
+    -fx-min-height: 9px;
+    -fx-max-height: 9px;
 }
 
 .progress-bar > .track {
@@ -212,22 +450,34 @@
 }
 
 /* Linhas pares/ímpares com cores levemente diferentes ("zebra striping"),
-   facilita acompanhar uma linha com o olho numa tabela grande. */
+   facilita acompanhar uma linha com o olho numa tabela grande. Linhas um
+   pouco mais altas (34px) deixam a leitura menos apertada. */
 .table-row-cell {
     -fx-background-color: #0f1420;
     -fx-text-fill: #d7dce3;
+    -fx-cell-size: 34px;
 }
 
 .table-row-cell:odd {
     -fx-background-color: #121826;
 }
 
+.table-row-cell:hover {
+    -fx-background-color: #1a2336;
+}
+
 .table-row-cell:selected {
     -fx-background-color: #1f7fd6;
 }
 
+.table-row-cell:selected:hover {
+    -fx-background-color: #2a8ae0;
+}
+
 .table-view .table-cell {
     -fx-text-fill: #d7dce3;
+    -fx-padding: 0 10px;
+    -fx-alignment: center-left;
 }
 
 /* --- Janelas de diálogo (senha mestre, confirmações, erros) --- */
@@ -249,3 +499,322 @@
 .dialog-pane .content.label {
     -fx-text-fill: #d7dce3;
 }
+
+/* --- Barra de rolagem (tabela de credenciais, listas, diálogos) --- */
+/* Sem essas regras, o JavaFX usa a barra padrão do tema "Modena": cinza
+   clara, larga e com duas setinhas nas pontas — que destoa completamente
+   da paleta escura do resto do app.
+   
+   A estrutura de uma ScrollBar no JavaFX tem 4 partes:
+     .track            -> o "trilho" de fundo, do começo ao fim
+     .thumb            -> o retângulo que a gente arrasta
+     .increment-button -> a setinha de baixo (ou da direita)
+     .decrement-button -> a setinha de cima (ou da esquerda)
+   Aqui deixamos o trilho invisível, escondemos as setas e mantemos só o
+   "thumb" arredondado, no estilo das barras de rolagem modernas. */
+.scroll-bar {
+    -fx-background-color: transparent;
+    -fx-background-radius: 0;
+}
+
+.scroll-bar:vertical {
+    -fx-pref-width: 12px;
+}
+
+.scroll-bar:horizontal {
+    -fx-pref-height: 12px;
+}
+
+/* O trilho fica transparente pra barra "flutuar" sobre o fundo da tabela.
+   O track-background é uma camada extra que o Modena desenha por baixo. */
+.scroll-bar > .track,
+.scroll-bar > .track-background {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-background-radius: 0;
+    -fx-background-insets: 0;
+}
+
+/* O "thumb": cinza-azulado discreto, que acende no azul do tema ao passar
+   o mouse. Os insets deixam ele mais fino que a área clicável da barra —
+   ou seja, continua fácil de agarrar, mas visualmente leve. */
+.scroll-bar:vertical > .thumb {
+    -fx-background-color: #2c3a55;
+    -fx-background-radius: 6px;
+    -fx-background-insets: 0 2 0 2;
+}
+
+.scroll-bar:horizontal > .thumb {
+    -fx-background-color: #2c3a55;
+    -fx-background-radius: 6px;
+    -fx-background-insets: 2 0 2 0;
+}
+
+.scroll-bar > .thumb:hover {
+    -fx-background-color: #3d5580;
+}
+
+.scroll-bar > .thumb:pressed {
+    -fx-background-color: #3aa8ff;
+}
+
+/* Esconde as setinhas das pontas: sem elas a barra fica mais limpa e o
+   trilho inteiro vira área de rolagem. O -fx-shape " " zera o desenho da
+   seta, e o padding 0 tira o espaço que ela ocupava. */
+.scroll-bar > .increment-button,
+.scroll-bar > .decrement-button {
+    -fx-background-color: transparent;
+    -fx-background-radius: 0;
+    -fx-padding: 0;
+}
+
+.scroll-bar > .increment-button > .increment-arrow,
+.scroll-bar > .decrement-button > .decrement-arrow {
+    -fx-shape: " ";
+    -fx-padding: 0;
+    -fx-background-color: transparent;
+}
+
+/* O quadradinho onde as barras vertical e horizontal se encontram. */
+.scroll-bar .corner,
+.table-view .corner,
+.scroll-pane .corner {
+    -fx-background-color: transparent;
+}
+
+/* A tabela desenha a barra dentro de um "virtual flow"; sem isso sobra um
+   retângulo claro atrás da barra, no canto direito da tabela. */
+.table-view .virtual-flow .scroll-bar:vertical,
+.table-view .virtual-flow .scroll-bar:horizontal {
+    -fx-background-color: transparent;
+}
+
+.scroll-pane, .scroll-pane > .viewport {
+    -fx-background-color: transparent;
+}
+
+/* --- Barra de menu (topo da janela) --- */
+/* Sem estas regras o MenuBar abre no cinza claro do tema "Modena" e destoa
+   do resto. Estilizamos a barra, cada "botão" de menu e o popup que ele abre
+   (o .context-menu / .menu-item vale também para o menu de idioma no futuro). */
+.menu-bar {
+    -fx-background-color: #0f1420;
+    -fx-border-color: transparent transparent #24304a transparent;
+    -fx-border-width: 0 0 1px 0;
+}
+
+.menu-bar .label {
+    -fx-text-fill: #d7dce3;
+}
+
+.menu-bar > .container > .menu-button:hover,
+.menu-bar > .container > .menu-button:focused,
+.menu-bar > .container > .menu-button:showing {
+    -fx-background-color: #1d3858;
+}
+
+.context-menu {
+    -fx-background-color: #131a2a;
+    -fx-border-color: #3aa8ff;
+    -fx-border-width: 1px;
+}
+
+.menu-item .label {
+    -fx-text-fill: #d7dce3;
+}
+
+.menu-item:focused {
+    -fx-background-color: #1f7fd6;
+}
+
+.menu-item:focused .label {
+    -fx-text-fill: white;
+}
+
+/* --- Painel recolhível "Opções de geração" (TitledPane) --- */
+/* O TitledPane também vem claro de fábrica. Estilizamos só o cabeçalho
+   clicável (.title) e deixamos o corpo (.content) transparente, para ele
+   continuar no fundo escuro do formulário. */
+.options-pane > .title {
+    -fx-background-color: #131a2a;
+    -fx-border-color: #24304a;
+    -fx-border-radius: 4px;
+    -fx-background-radius: 4px;
+    -fx-padding: 4px 8px;
+}
+
+.options-pane > .title:hover {
+    -fx-background-color: #1d3858;
+}
+
+.options-pane > .title > .text {
+    -fx-fill: #b9dfff;
+    -fx-font-weight: bold;
+}
+
+.options-pane > .title > .arrow-button > .arrow {
+    -fx-background-color: #77c4ff;
+}
+
+.options-pane > .content {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-padding: 0;
+}
+
+/* ================================================================
+ * Shell de 3 painéis (navegação / lista / detalhes)
+ * ================================================================ */
+
+/* --- Trilha de navegação à esquerda --- */
+.nav-rail {
+    -fx-background-color: #0d1420;
+    -fx-border-color: transparent #1c2740 transparent transparent;
+    -fx-border-width: 0 1px 0 0;
+    -fx-padding: 16px 12px;
+}
+.nav-brand-row { -fx-padding: 2px 6px 10px 6px; }
+.nav-brand {
+    -fx-text-fill: #e8ecf1;
+    -fx-font-weight: bold;
+    -fx-font-size: 14px;
+    -fx-line-spacing: -3px;
+}
+.nav-divider {
+    -fx-background-color: #1c2740;
+    -fx-background-radius: 1px;
+}
+/* Peso fixo (semibold) sempre: assim marcar o item ativo troca só a cor e o
+   fundo, sem alargar o texto e cortar rótulos longos ("Configurações"). */
+.nav-item {
+    -fx-background-color: transparent;
+    -fx-text-fill: #b2bed0;
+    -fx-font-weight: bold;
+    -fx-font-size: 14px;
+    -fx-padding: 10px 12px;
+    -fx-background-radius: 8px;
+    -fx-cursor: hand;
+}
+.nav-item:hover { -fx-background-color: #172233; -fx-text-fill: #e8ecf1; }
+.nav-item:active {
+    -fx-background-color: #1763bd;
+    -fx-text-fill: white;
+}
+.nav-lock {
+    -fx-background-color: transparent;
+    -fx-border-color: #2c3a55;
+    -fx-border-width: 1px;
+    -fx-border-radius: 8px;
+    -fx-background-radius: 8px;
+    -fx-text-fill: #d7dce3;
+    -fx-font-weight: bold;
+    -fx-padding: 9px 12px;
+    -fx-alignment: center;
+    -fx-cursor: hand;
+}
+.nav-lock:hover { -fx-background-color: #172233; -fx-border-color: #3aa8ff; }
+
+/* --- Área de página (barra + conteúdo roteado) --- */
+.page-host { -fx-background-color: #0b0f1a; }
+.page-bar {
+    -fx-padding: 16px 22px;
+    -fx-border-color: transparent transparent #1c2740 transparent;
+    -fx-border-width: 0 0 1px 0;
+}
+.page-title { -fx-text-fill: #f4f7fb; -fx-font-size: 22px; -fx-font-weight: bold; }
+.page-subtitle { -fx-text-fill: #8a94a6; -fx-font-size: 12px; }
+.page-scroll { -fx-background-color: transparent; }
+.page-scroll > .viewport { -fx-background-color: transparent; }
+.page-body { -fx-padding: 22px; -fx-max-width: 640px; }
+
+/* --- Página "Meu cofre": lista + detalhes --- */
+.vault-view { -fx-padding: 0; }
+.list-column {
+    -fx-padding: 16px 14px;
+    -fx-border-color: transparent #1c2740 transparent transparent;
+    -fx-border-width: 0 1px 0 0;
+}
+.credential-list { -fx-background-color: transparent; }
+.credential-list .list-cell {
+    -fx-background-color: transparent;
+    -fx-padding: 8px 10px;
+    -fx-background-radius: 8px;
+}
+.credential-list .list-cell:filled:hover { -fx-background-color: #141d2b; }
+.credential-list .list-cell:filled:selected {
+    -fx-background-color: #17314e;
+    -fx-border-color: #3aa8ff transparent transparent transparent;
+    -fx-border-width: 0 0 0 3px;
+}
+.monogram {
+    -fx-min-width: 34px; -fx-min-height: 34px;
+    -fx-max-width: 34px; -fx-max-height: 34px;
+    -fx-alignment: center;
+    -fx-text-fill: white;
+    -fx-font-weight: bold;
+    -fx-background-radius: 8px;
+}
+.cell-name { -fx-text-fill: #e8ecf1; -fx-font-size: 14px; -fx-font-weight: bold; }
+.cell-account { -fx-text-fill: #8a94a6; -fx-font-size: 12.5px; }
+
+/* --- Painel de detalhes --- */
+.detail-area { -fx-background-color: #0b0f1a; }
+.detail-body { -fx-padding: 18px 22px; -fx-max-width: 720px; }
+.detail-monogram {
+    -fx-min-width: 48px; -fx-min-height: 48px;
+    -fx-max-width: 48px; -fx-max-height: 48px;
+    -fx-alignment: center;
+    -fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 18px;
+    -fx-background-radius: 10px;
+}
+.detail-title { -fx-text-fill: #f4f7fb; -fx-font-size: 21px; -fx-font-weight: bold; }
+.detail-kind { -fx-text-fill: #8a94a6; -fx-font-size: 12.5px; }
+.detail-more {
+    -fx-background-color: transparent;
+    -fx-border-color: #2c3a55; -fx-border-width: 1px;
+    -fx-border-radius: 6px; -fx-background-radius: 6px;
+    -fx-text-fill: #b2bed0;
+}
+.detail-more > .arrow-button > .arrow { -fx-background-color: transparent; }
+.detail-card {
+    -fx-background-color: #131a2a;
+    -fx-border-color: #1c2740; -fx-border-width: 1px;
+    -fx-border-radius: 10px; -fx-background-radius: 10px;
+    -fx-padding: 14px 16px;
+}
+.detail-row { -fx-padding: 9px 0; }
+.detail-field-label { -fx-text-fill: #8a94a6; -fx-font-size: 12.5px; }
+.detail-value { -fx-text-fill: #e8ecf1; -fx-font-size: 14px; }
+.detail-value-mono {
+    -fx-text-fill: #e8ecf1;
+    -fx-font-family: "Consolas", "Courier New", monospace;
+    -fx-font-size: 14.5px;
+}
+.detail-notes { -fx-text-fill: #d7dce3; -fx-font-size: 13.5px; }
+.detail-leak { -fx-text-fill: #8a94a6; -fx-font-size: 12px; -fx-padding: 4px 0 0 0; }
+
+/* --- Rótulos de campo (formulário no painel) --- */
+.field-label { -fx-text-fill: #b2bed0; -fx-font-size: 13px; -fx-font-weight: bold; }
+.field-block { -fx-padding: 4px 0; }
+
+/* --- Botão só-ícone (copiar, revelar, abrir link) --- */
+.icon-button {
+    -fx-background-color: transparent;
+    -fx-border-color: #2c3a55; -fx-border-width: 1px;
+    -fx-border-radius: 6px; -fx-background-radius: 6px;
+    -fx-text-fill: #b2bed0;
+    -fx-padding: 5px 9px;
+    -fx-cursor: hand;
+}
+.icon-button:hover { -fx-background-color: #172233; -fx-text-fill: #e8ecf1; -fx-border-color: #3aa8ff; }
+
+.detail-leak-pwned { -fx-text-fill: #ff8c42; -fx-font-size: 12px; -fx-font-weight: bold; -fx-padding: 4px 0 0 0; }
+
+.detail-back-bar { -fx-padding: 10px 14px 0 14px; }
+
+/* Divisórias internas do cartão de detalhes: um fio discreto, não um traço forte. */
+.detail-card .separator .line { -fx-border-color: #1c2740 transparent transparent transparent; }
+
+.field-help { -fx-text-fill: #9aa4b6; -fx-font-size: 12.5px; }
+.security-result { -fx-text-fill: #e8ecf1; -fx-font-size: 13.5px; -fx-padding: 6px 0 0 0; }
+.security-result-pwned { -fx-text-fill: #ff8c42; -fx-font-weight: bold; -fx-font-size: 13.5px; -fx-padding: 6px 0 0 0; }

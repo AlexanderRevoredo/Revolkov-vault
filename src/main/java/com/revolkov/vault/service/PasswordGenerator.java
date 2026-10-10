@@ -1,4 +1,4 @@
-package org.example.service;
+package com.revolkov.vault.service;
 
 import java.security.SecureRandom;
 

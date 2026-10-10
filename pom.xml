@@ -6,7 +6,7 @@
 
     <!-- "Endereço" único do projeto no mundo Maven: groupId + artifactId + version.
          É assim que outros projetos (ou o próprio jpackage) identificam este .jar. -->
-    <groupId>org.example</groupId>
+    <groupId>com.revolkov.vault</groupId>
     <artifactId>password-manager</artifactId>
     <version>1.0-SNAPSHOT</version>
 
@@ -18,6 +18,7 @@
         <maven.compiler.target>21</maven.compiler.target>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <javafx.version>21.0.2</javafx.version>
+        <bouncycastle.version>1.85.2</bouncycastle.version>
     </properties>
 
     <!-- Bibliotecas externas de que o projeto depende. O Maven baixa esses
@@ -35,6 +36,18 @@
             <artifactId>javafx-fxml</artifactId>
             <version>${javafx.version}</version>
         </dependency>
+
+        <!-- Bouncy Castle: usado APENAS pelo Argon2id (VaultCrypto).
+             O JDK nao traz Argon2 nem scrypt de fabrica - so PBKDF2 - e
+             implementar um algoritmo de criptografia na mao seria um erro
+             grave. Esta e a versao em Java puro (nao a que usa biblioteca
+             nativa via JNA), justamente para nao ter binario de plataforma
+             dentro do instalador gerado pelo jpackage. -->
+        <dependency>
+            <groupId>org.bouncycastle</groupId>
+            <artifactId>bcprov-jdk18on</artifactId>
+            <version>${bouncycastle.version}</version>
+        </dependency>
     </dependencies>
 
     <!-- Plugins alteram o comportamento do Maven durante o build. O
@@ -50,9 +63,9 @@
                 <configuration>
                     <!-- Classe usada só pelo "mvn javafx:run" durante o
                          desenvolvimento. Para o .exe empacotado (jpackage),
-                         usamos org.example.Launcher em vez desta — ver o
+                         usamos com.revolkov.vault.Launcher em vez desta — ver o
                          comentário em Launcher.java para entender o motivo. -->
-                    <mainClass>org.example.MainApp</mainClass>
+                    <mainClass>com.revolkov.vault.MainApp</mainClass>
                 </configuration>
             </plugin>
         </plugins>

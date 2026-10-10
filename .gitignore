@@ -36,3 +36,12 @@ build/
 
 ### Mac OS ###
 .DS_Store
+
+# Empacotamento: package-installer.ps1, package-trial.ps1 e packaging-resources/
+# são versionados (reproduzem os instaladores). Ficam de fora só os experimentos
+# avulsos com caminhos absolutos desta máquina e os logs gerados pelo jpackage.
+/package-custom.cmd
+/package-141.cmd
+/jpackage-*.log
+/jpackage-*.exit
+/work-jpackage-*.log

@@ -1,4 +1,4 @@
-package org.example.model;
+package com.revolkov.vault.model;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -22,23 +22,39 @@ public class PasswordEntry {
     private String service;
     private String account;
     private String password;
+    // Formato v2: URL do site e notas livres (códigos de recuperação, PIN,
+    // observações...). Podem ser vazios. Entradas gravadas no formato antigo
+    // (v1, 8 campos) carregam com estes dois em branco — ver fromLine().
+    private String url;
+    private String notes;
     private boolean useUpper;
     private boolean useLower;
     private boolean useNumbers;
     private boolean useSymbols;
     private int length;
 
+    /** Construtor canônico (v2): com URL e notas. */
     public PasswordEntry(String service, String account, String password,
+                          String url, String notes,
                           boolean useUpper, boolean useLower, boolean useNumbers, boolean useSymbols,
                           int length) {
         this.service = service;
         this.account = account;
         this.password = password;
+        this.url = url == null ? "" : url;
+        this.notes = notes == null ? "" : notes;
         this.useUpper = useUpper;
         this.useLower = useLower;
         this.useNumbers = useNumbers;
         this.useSymbols = useSymbols;
         this.length = length;
+    }
+
+    /** Compat: entradas sem URL nem notas (formato v1). */
+    public PasswordEntry(String service, String account, String password,
+                          boolean useUpper, boolean useLower, boolean useNumbers, boolean useSymbols,
+                          int length) {
+        this(service, account, password, "", "", useUpper, useLower, useNumbers, useSymbols, length);
     }
 
     public String getService() {
@@ -51,6 +67,14 @@ public class PasswordEntry {
 
     public String getPassword() {
         return password;
+    }
+
+    public String getUrl() {
+        return url;
+    }
+
+    public String getNotes() {
+        return notes;
     }
 
     public boolean isUseUpper() {
@@ -76,13 +100,16 @@ public class PasswordEntry {
     /**
      * Converte essa credencial em UMA linha de texto, pronta para gravar no
      * cofre. Os campos ficam separados por "|", na ordem:
-     * serviço|conta|senha|maiúsculas|minúsculas|números|símbolos|tamanho
+     * serviço|conta|senha|maiúsculas|minúsculas|números|símbolos|tamanho|url|notas
      *
-     * Só que existe um problema clássico aqui: e se a própria SENHA contiver
-     * um "|"? A linha ficaria com campos demais e a leitura quebraria. Para
-     * resolver isso usamos ESCAPE (ver o método escape() abaixo): antes de
-     * montar a linha, todo "|" que faz parte do conteúdo é marcado com uma
-     * barra invertida na frente, para não ser confundido com o separador.
+     * Os campos 9 e 10 (url, notas) foram adicionados no "formato v2". Como
+     * eles ficam NO FIM da linha, um cofre antigo (8 campos) continua sendo
+     * lido sem migração: fromLine() só assume url/notas vazios quando faltam.
+     * A primeira gravação depois de atualizar já passa a linha para 10 campos.
+     *
+     * Escape (ver escape() abaixo): se a senha ou uma nota contiver "|", "\"
+     * ou quebra de linha, esses caracteres são protegidos para não serem
+     * confundidos com o separador de campos ou o fim da linha.
      */
     public String toLine() {
         return String.join("|",
@@ -93,22 +120,31 @@ public class PasswordEntry {
                 String.valueOf(useLower),
                 String.valueOf(useNumbers),
                 String.valueOf(useSymbols),
-                String.valueOf(length));
+                String.valueOf(length),
+                escape(url),
+                escape(notes));
     }
 
     /**
      * Faz o caminho inverso de toLine(): recebe uma linha do arquivo e
      * reconstrói o objeto PasswordEntry a partir dela.
+     *
+     * Aceita tanto linhas v1 (8 campos) quanto v2 (10 campos): a contagem de
+     * campos É o "número de versão". Faltando url/notas, entram vazios.
      */
     public static PasswordEntry fromLine(String line) {
         List<String> parts = splitEscaped(line);
         if (parts.size() < 8) {
             throw new IllegalArgumentException("Linha do cofre em formato inválido: " + parts.size() + " campos");
         }
+        String url = parts.size() > 8 ? parts.get(8) : "";
+        String notes = parts.size() > 9 ? parts.get(9) : "";
         return new PasswordEntry(
                 parts.get(0),
                 parts.get(1),
                 parts.get(2),
+                url,
+                notes,
                 Boolean.parseBoolean(parts.get(3)),
                 Boolean.parseBoolean(parts.get(4)),
                 Boolean.parseBoolean(parts.get(5)),
