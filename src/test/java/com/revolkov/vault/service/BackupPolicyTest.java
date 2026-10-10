@@ -8,8 +8,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Lembrete de backup: credencial nova, senha trocada e importação marcam
- * pendência; mudanças que não envolvem senha, não.
+ * Lembrete de backup: qualquer alteração de conteúdo marca pendência
+ * (nova, qualquer campo editado, exclusão, importação); salvar sem mudar, não.
  */
 class BackupPolicyTest extends VaultTestSupport {
 
@@ -30,10 +30,22 @@ class BackupPolicyTest extends VaultTestSupport {
     }
 
     @Test
-    void editarSemTrocarASenhaNaoMarca() {
+    void editarQualquerCampoMarcaPendencia() {
         PasswordEntry before = entry("Netflix", "ana", "mesma", "");
-        PasswordEntry after = entry("Netflix (família)", "ana@example.com", "mesma", "nota nova");
-        assertFalse(BackupPolicy.savedCredentialNeedsBackup(before, after));
+        assertTrue(BackupPolicy.savedCredentialNeedsBackup(before, entry("Netflix (família)", "ana", "mesma", "")));
+        assertTrue(BackupPolicy.savedCredentialNeedsBackup(before, entry("Netflix", "ana@example.com", "mesma", "")));
+        assertTrue(BackupPolicy.savedCredentialNeedsBackup(before, entry("Netflix", "ana", "mesma", "nota nova")));
+    }
+
+    @Test
+    void salvarSemMudarNadaNaoMarca() {
+        PasswordEntry before = entry("Netflix", "ana", "mesma", "nota");
+        assertFalse(BackupPolicy.savedCredentialNeedsBackup(before, entry("Netflix", "ana", "mesma", "nota")));
+    }
+
+    @Test
+    void exclusaoMarcaPendencia() {
+        assertTrue(BackupPolicy.deletionNeedsBackup());
     }
 
     @Test

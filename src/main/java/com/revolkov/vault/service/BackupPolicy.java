@@ -7,10 +7,14 @@ import com.revolkov.vault.model.PasswordEntry;
  * 30 dias (ver MainApp.checkBackupReminder e
  * UserPreferences.markBackupPendingIfNeeded).
  *
- * Contam: credencial nova, troca da senha de uma credencial existente e
- * importação que adicionou alguma coisa — nos três casos existe uma senha
- * que o último backup não tem. Mudar só o nome, a conta, a URL ou as notas,
- * ou excluir uma credencial, não conta.
+ * Contam TODAS as alterações de conteúdo: credencial nova, qualquer campo
+ * editado (senha, nome, conta, site, notas, opções), exclusão e importação
+ * que adicionou algo. Restaurar um backup antigo depois de uma exclusão
+ * traria de volta o que foi apagado; editar uma nota e perder o backup
+ * perderia a nota. Salvar sem mudar nada não conta.
+ *
+ * (A página Backups não depende disto: ela compara o conteúdo atual com o
+ * do último backup — ver BackupRecord.)
  */
 public final class BackupPolicy {
 
@@ -22,7 +26,12 @@ public final class BackupPolicy {
      * @param saved    o que foi gravado
      */
     public static boolean savedCredentialNeedsBackup(PasswordEntry previous, PasswordEntry saved) {
-        return previous == null || !previous.getPassword().equals(saved.getPassword());
+        return previous == null || !previous.toLine().equals(saved.toLine());
+    }
+
+    /** Excluir sempre conta: o último backup ainda tem a credencial apagada. */
+    public static boolean deletionNeedsBackup() {
+        return true;
     }
 
     public static boolean importNeedsBackup(int addedCount) {

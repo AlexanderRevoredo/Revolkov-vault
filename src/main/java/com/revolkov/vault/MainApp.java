@@ -44,6 +44,7 @@ import javafx.stage.Stage;
 import javafx.util.Duration;
 import com.revolkov.vault.model.PasswordEntry;
 import com.revolkov.vault.service.AppLog;
+import com.revolkov.vault.service.BackupFailure;
 import com.revolkov.vault.service.BackupPolicy;
 import com.revolkov.vault.service.BackupRecord;
 import com.revolkov.vault.service.Monogram;
@@ -274,13 +275,13 @@ public class MainApp extends Application {
         // (TrialGate devolve limited=false quando não há /trial.properties).
         trialStatus = TrialGate.evaluate();
         if (trialStatus.expired()) {
-            Alert alert = new Alert(Alert.AlertType.INFORMATION);
-            alert.setTitle(APP_NAME);
-            alert.setHeaderText(tr("trial.expired.header"));
-            setWrappingContent(alert, tr("trial.expired.content"));
-            applyTheme(alert.getDialogPane());
-            loadDialogIcon(alert);
-            alert.showAndWait();
+            // Prazo vencido: o app não abre mais, MAS os dados são da pessoa.
+            // A única coisa liberada é tirar uma cópia (backup .rvkv, que a
+            // versão completa restaura) — com a senha mestre e o mesmo limite
+            // de tentativas do desbloqueio normal. Nada de ver ou editar.
+            if (showTrialExpired() && acquireInstanceLock()) {
+                exportAfterTrialExpired();
+            }
             Platform.exit();
             return;
         }
@@ -365,12 +366,11 @@ public class MainApp extends Application {
      * tem e já se passaram 30 dias sem um backup novo, avisa uma vez por
      * abertura do app.
      *
-     * IMPORTANTE (escopo desta verificação): o gatilho é "existe uma senha
-     * que o backup não tem" — credencial NOVA, troca da SENHA de uma
-     * credencial existente ou IMPORTAÇÃO que adicionou algo (regra em
-     * BackupPolicy; marcado em onSave() e onImport() via
-     * UserPreferences.markBackupPendingIfNeeded). Mudar só nome/conta/URL/
-     * notas ou excluir uma credencial não marca pendência.
+     * IMPORTANTE (escopo desta verificação): o gatilho é qualquer alteração
+     * de conteúdo que o último backup não tem — credencial nova, qualquer
+     * campo editado, exclusão ou importação que adicionou algo (regra em
+     * BackupPolicy; marcado em onSave(), onDelete() e onImport() via
+     * UserPreferences.markBackupPendingIfNeeded).
      */
     private void checkBackupReminder() {
         long pendingSince = UserPreferences.loadBackupPendingSince();
@@ -515,7 +515,7 @@ public class MainApp extends Application {
                 () -> { if (searchField != null) searchField.requestFocus(); });
         scene.getAccelerators().put(new KeyCodeCombination(KeyCode.F1), this::onShortcuts);
         scene.getAccelerators().put(
-                new KeyCodeCombination(KeyCode.L, KeyCombination.CONTROL_DOWN), this::lockVault);
+                new KeyCodeCombination(KeyCode.L, KeyCombination.CONTROL_DOWN), this::lockVaultManually);
         scene.getAccelerators().put(
                 new KeyCodeCombination(KeyCode.N, KeyCombination.CONTROL_DOWN),
                 () -> { if ("vault".equals(currentNav)) startNewCredential(); });
@@ -657,7 +657,7 @@ public class MainApp extends Application {
         Button lockBtn = new Button("🔒   " + tr("nav.lock"));
         lockBtn.getStyleClass().add("nav-lock");
         lockBtn.setMaxWidth(Double.MAX_VALUE);
-        lockBtn.setOnAction(e -> lockVault());
+        lockBtn.setOnAction(e -> lockVaultManually());
 
         rail.getChildren().addAll(brandRow, navDivider(), mainNav, spacer, bottomNav, lockBtn);
         return rail;
@@ -1960,7 +1960,14 @@ public class MainApp extends Application {
         restore.getStyleClass().add("button-secondary");
         restore.setMinWidth(Region.USE_PREF_SIZE);
         restore.setOnAction(e -> onRestoreBackup());
-        VBox card = new VBox(actionRow(AppIcons.RESTORE, new VBox(4, title, desc), restore));
+        // Conferir um backup antigo SEM restaurar: abre e lê tudo, não grava nada.
+        Button verify = new Button(tr("verify.card.action"));
+        verify.getStyleClass().add("button-ghost");
+        verify.setOnAction(e -> onVerifyBackup());
+        HBox verifyRow = new HBox(verify);
+        // 26 = recuo do texto (ícone + espaço) menos o padding interno do botão
+        verifyRow.setPadding(new Insets(2, 0, 0, 26));
+        VBox card = new VBox(actionRow(AppIcons.RESTORE, new VBox(4, title, desc), restore), verifyRow);
         card.getStyleClass().addAll("detail-card", "backup-card");
         return card;
     }
@@ -2192,10 +2199,26 @@ public class MainApp extends Application {
      * "Bloquear cofre": limpa a chave e as credenciais da memória e volta para
      * a tela de desbloqueio. Se o usuário cancelar o desbloqueio, o app fecha.
      */
+    /**
+     * Bloqueio pedido pela pessoa (botão ou Ctrl+L): com uma edição não salva,
+     * pergunta antes (salvar / descartar / cancelar) — quem pediu está ali e
+     * pode decidir. O bloqueio AUTOMÁTICO não pergunta (ver lockVault).
+     */
+    private void lockVaultManually() {
+        if (!confirmLeaveForm(tr("form.lock.body"))) {
+            return; // cancelou: continua editando, nada bloqueado
+        }
+        lockVault();
+    }
+
     private void lockVault() {
         if (idleTick != null) {
             idleTick.stop();
         }
+        // Bloqueio automático com edição não salva: o bloqueio de segurança
+        // não espera ninguém, então a edição é descartada — e a pessoa é
+        // avisada ao desbloquear, em vez de descobrir sozinha que sumiu.
+        boolean discardedEdit = formOpen && formIsDirty();
         // Tudo o que é visível ou copiável sai ANTES do diálogo de desbloqueio
         // abrir: a janela principal continua atrás dele, e um formulário
         // aberto mostraria a senha digitada para quem chegasse ao computador.
@@ -2220,6 +2243,9 @@ public class MainApp extends Application {
             // O mesmo aviso da abertura: desbloquear de novo também pode cair
             // no vault.bak se o vault.dat tiver se danificado nesse meio-tempo.
             warnIfOpenedFromBackup();
+            if (discardedEdit) {
+                showInfo(tr("lock.discarded.header"), tr("lock.discarded.body"));
+            }
             // Na prática já deve ter sido resolvido no primeiro desbloqueio
             // desta execução (ver setUpVault) — chamado de novo aqui só por
             // segurança; o próprio método não faz nada se já foi oferecida.
@@ -2228,6 +2254,111 @@ public class MainApp extends Application {
             armIdleLock(); // re-inicia a contagem de inatividade
         } else {
             Platform.exit();
+        }
+    }
+
+    /**
+     * Aviso de avaliação encerrada. Se existe um cofre nesta máquina, oferece
+     * "Salvar backup dos meus dados"; devolve true se a pessoa escolheu isso.
+     */
+    private boolean showTrialExpired() {
+        boolean hasVault = PasswordStorage.vaultExists();
+        Alert alert = new Alert(Alert.AlertType.INFORMATION);
+        alert.setTitle(APP_NAME);
+        alert.setHeaderText(tr("trial.expired.header"));
+        setWrappingContent(alert, tr("trial.expired.content")
+                + (hasVault ? "\n\n" + tr("trial.expired.export.hint") : ""));
+        applyTheme(alert.getDialogPane());
+        loadDialogIcon(alert);
+        ButtonType export = new ButtonType(tr("trial.expired.export"), ButtonBar.ButtonData.OK_DONE);
+        ButtonType close = new ButtonType(tr("button.close"), ButtonBar.ButtonData.CANCEL_CLOSE);
+        alert.getButtonTypes().setAll(hasVault ? List.of(export, close) : List.of(close));
+        return hasVault && alert.showAndWait().orElse(close) == export;
+    }
+
+    /**
+     * Saída dos dados num build de avaliação vencido: senha mestre (com o
+     * mesmo UnlockThrottle do desbloqueio normal) e um backup conferido
+     * (createBackup). Pode tentar outro local se o primeiro falhar. O cofre
+     * aberto aqui nunca chega a nenhuma tela de credenciais.
+     */
+    private void exportAfterTrialExpired() {
+        UnlockThrottle throttle = new UnlockThrottle();
+        Dialog<ButtonType> dialog = new Dialog<>();
+        dialog.setTitle(APP_NAME);
+        dialog.setHeaderText(tr("trial.export.unlock.header"));
+        applyTheme(dialog.getDialogPane());
+        loadDialogIcon(dialog);
+        PasswordField field = new PasswordField();
+        field.setPromptText(tr("prompt.master"));
+        Label error = new Label();
+        error.setWrapText(true);
+        error.setMaxWidth(380);
+        error.getStyleClass().add("error-label");
+        dialog.getDialogPane().setContent(new VBox(10, field, error));
+        ButtonType okType = new ButtonType(tr("button.open"), ButtonBar.ButtonData.OK_DONE);
+        ButtonType cancelType = new ButtonType(tr("button.cancel"), ButtonBar.ButtonData.CANCEL_CLOSE);
+        dialog.getDialogPane().getButtonTypes().addAll(okType, cancelType);
+        Node okButton = dialog.getDialogPane().lookupButton(okType);
+        field.setOnAction(e -> ((Button) okButton).fire());
+        PasswordStorage[] opened = {null};
+        okButton.addEventFilter(ActionEvent.ACTION, event -> {
+            if (throttle.isBlocked()) {
+                error.setText(tr("error.locked", UnlockThrottle.formatSeconds(throttle.remainingBlockSeconds())));
+                event.consume();
+                return;
+            }
+            char[] typed = field.getText().toCharArray();
+            try {
+                opened[0] = PasswordStorage.unlock(typed);
+                throttle.registerSuccess();
+            } catch (VaultCrypto.WrongPasswordException e) {
+                long blocked = throttle.registerFailure();
+                error.setText(blocked > 0
+                        ? tr("error.locked", UnlockThrottle.formatSeconds(blocked))
+                        : tr("error.master.wrong.attempts", throttle.remainingAttempts()));
+                field.clear();
+                event.consume();
+            } catch (PasswordStorage.VaultFileException e) {
+                AppLog.vault("cofre não abriu para a cópia de saída do build vencido", e);
+                error.setText(vaultFileErrorText(e));
+                event.consume();
+            } finally {
+                java.util.Arrays.fill(typed, '\0');
+            }
+        });
+        if (dialog.showAndWait().orElse(cancelType) != okType || opened[0] == null) {
+            return;
+        }
+        storage = opened[0];
+        try {
+            while (true) {
+                FileChooser chooser = new FileChooser();
+                chooser.setTitle(tr("backup.chooser.title"));
+                chooser.getExtensionFilters().add(
+                        new FileChooser.ExtensionFilter(tr("backup.chooser.filter"), "*.rvkv"));
+                chooser.setInitialFileName("revolkov-vault-" + LocalDate.now() + ".rvkv");
+                File destino = chooser.showSaveDialog(null);
+                if (destino == null) {
+                    return; // desistiu: fecha sem salvar
+                }
+                Path file = destino.toPath();
+                try {
+                    storage.createBackup(file, System.currentTimeMillis());
+                    showBackupCreated(file, false);
+                    showInfo(tr("trial.export.done.header"), tr("trial.export.done.body"));
+                    return;
+                } catch (PasswordStorage.BackupNotRecordedException e) {
+                    showBackupCreated(file, true); // o arquivo existe e confere
+                    showInfo(tr("trial.export.done.header"), tr("trial.export.done.body"));
+                    return;
+                } catch (IOException e) {
+                    AppLog.plain("falha ao criar a cópia de saída do build vencido", e);
+                    showError(backupFailureText(e, file)); // e tenta outro local
+                }
+            }
+        } finally {
+            storage = null;
         }
     }
 
@@ -2829,8 +2960,8 @@ public class MainApp extends Application {
         entries.add(newEntry);
 
         // Lembrete de backup (ver checkBackupReminder): credencial nova ou
-        // senha trocada = existe uma senha que o último backup não tem.
-        // Mudar só nome/conta/URL/notas não conta (regra em BackupPolicy).
+        // qualquer campo alterado = algo que o último backup não tem
+        // (regra em BackupPolicy; salvar sem mudar nada não conta).
         if (BackupPolicy.savedCredentialNeedsBackup(previousEntry, newEntry)) {
             UserPreferences.markBackupPendingIfNeeded();
         }
@@ -2973,8 +3104,26 @@ public class MainApp extends Application {
             // Pendrive removido no meio, pasta sem permissão de escrita, disco
             // cheio... nada disso pode derrubar o app, nem marcar como feito.
             AppLog.plain("falha ao criar o backup do cofre", e);
-            showError(tr("error.backup.failed", e.getMessage()));
+            showError(backupFailureText(e, file));
         }
+    }
+
+    /**
+     * Mensagem de falha do backup em linguagem simples, por motivo (ver
+     * BackupFailure). Só o caso "outro" mostra o detalhe técnico, porque aí
+     * ele é a única pista. Em todos: nada foi marcado como feito.
+     */
+    private String backupFailureText(IOException e, Path file) {
+        Path folder = file.toAbsolutePath().getParent();
+        String where = folder == null ? file.toString() : folder.toString();
+        String reason = switch (BackupFailure.classify(e, file)) {
+            case DESTINATION_UNAVAILABLE -> tr("backup.failed.unavailable", where);
+            case NO_PERMISSION -> tr("backup.failed.permission", where);
+            case NO_SPACE -> tr("backup.failed.space", where);
+            case VERIFY_FAILED -> tr("backup.failed.verify");
+            case OTHER -> tr("error.backup.failed", String.valueOf(e.getMessage()));
+        };
+        return reason + "\n\n" + tr("backup.failed.nothing.changed");
     }
 
     private void refreshBackupPageIfShown() {
@@ -3137,6 +3286,78 @@ public class MainApp extends Application {
 
         Optional<ButtonType> result = dialog.showAndWait();
         return result.isPresent() && result.get() == okType ? restored[0] : null;
+    }
+
+    /**
+     * "Verificar um backup": escolhe um .rvkv, pede a senha mestre DAQUELE
+     * backup e o lê por inteiro (senha, conteúdo e cada credencial) com o
+     * mesmo inspectBackup da restauração — mas sem gravar nada. Responde se
+     * ele abriria, quantas credenciais tem e de quando é o arquivo.
+     */
+    private void onVerifyBackup() {
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle(tr("verify.chooser.title"));
+        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(tr("backup.chooser.filter"), "*.rvkv"));
+        File file = chooser.showOpenDialog(primaryStage);
+        if (file == null) {
+            return;
+        }
+        Dialog<ButtonType> dialog = new Dialog<>();
+        dialog.setTitle(tr("verify.title"));
+        dialog.setHeaderText(tr("verify.header", file.getName()));
+        applyTheme(dialog.getDialogPane());
+        loadDialogIcon(dialog);
+        Label help = new Label(tr("verify.help"));
+        help.setWrapText(true);
+        help.setMaxWidth(380);
+        help.getStyleClass().add("field-help");
+        PasswordField field = new PasswordField();
+        field.setPromptText(tr("prompt.master"));
+        Label error = new Label();
+        error.setWrapText(true);
+        error.setMaxWidth(380);
+        error.getStyleClass().add("error-label");
+        dialog.getDialogPane().setContent(new VBox(10, help, field, error));
+        ButtonType okType = new ButtonType(tr("verify.button"), ButtonBar.ButtonData.OK_DONE);
+        ButtonType cancelType = new ButtonType(tr("button.cancel"), ButtonBar.ButtonData.CANCEL_CLOSE);
+        dialog.getDialogPane().getButtonTypes().addAll(okType, cancelType);
+        Node okButton = dialog.getDialogPane().lookupButton(okType);
+        field.setOnAction(e -> ((Button) okButton).fire());
+        int[] count = {-1};
+        okButton.addEventFilter(ActionEvent.ACTION, event -> {
+            char[] typed = field.getText().toCharArray();
+            try {
+                count[0] = PasswordStorage.inspectBackup(file.toPath(), typed).entryCount();
+            } catch (VaultCrypto.WrongPasswordException e) {
+                AppLog.fineVault("senha não abriu o backup a verificar", e);
+                error.setText(tr("verify.wrong.password"));
+                event.consume();
+            } catch (PasswordStorage.VaultFileException e) {
+                AppLog.vault("backup a verificar não é um cofre legível", e);
+                error.setText(vaultFileErrorText(e));
+                event.consume();
+            } catch (IOException e) {
+                AppLog.plain("falha de IO ao verificar backup", e);
+                error.setText(tr("verify.unreadable", String.valueOf(e.getMessage())));
+                event.consume();
+            } finally {
+                java.util.Arrays.fill(typed, '\0');
+            }
+        });
+        if (dialog.showAndWait().orElse(cancelType) != okType || count[0] < 0) {
+            return;
+        }
+        String modified;
+        String size;
+        try {
+            modified = formatDateTime(Files.getLastModifiedTime(file.toPath()).toMillis());
+            size = String.format(language, "%.1f KB", Files.size(file.toPath()) / 1024.0);
+        } catch (IOException e) {
+            modified = "—";
+            size = "—";
+        }
+        showInfo(tr("verify.ok.header"), tr(count[0] == 1 ? "verify.ok.body.one" : "verify.ok.body.other",
+                file.getName(), count[0], modified, size));
     }
 
     /** "Este backup tem N credenciais; substituir o cofre atual (M)?" */
@@ -3457,6 +3678,9 @@ public class MainApp extends Application {
         updated.removeIf(x -> x == selected);
         if (!persist(updated)) {
             return; // não gravou: a credencial continua na lista e no cofre
+        }
+        if (BackupPolicy.deletionNeedsBackup()) {
+            UserPreferences.markBackupPendingIfNeeded(); // ver checkBackupReminder
         }
         entries.remove(selected);
         revealedEntries.remove(selected);
@@ -4366,12 +4590,29 @@ public class MainApp extends Application {
      * frase de confirmação. Devolve true só se o usuário digitou a frase certa
      * e confirmou.
      */
-    private boolean confirmScheduleReset() {
+    private enum ResetChoice { RESET, USE_PHRASE, CANCEL }
+
+    /**
+     * Confirmação do reset. Antes de tudo, compara as duas saídas para quem
+     * esqueceu a senha mestre — recuperar pela frase MANTÉM as senhas;
+     * redefinir APAGA — e, se este cofre tem uma frase configurada, oferece
+     * usá-la ali mesmo (é o momento em que alguém pode escolher errado).
+     */
+    private ResetChoice confirmScheduleReset() {
         Dialog<ButtonType> dialog = new Dialog<>();
         dialog.setTitle(tr("reset.confirm.title"));
         dialog.setHeaderText(tr("reset.confirm.header"));
         applyTheme(dialog.getDialogPane());
         loadDialogIcon(dialog);
+        boolean hasPhrase = PasswordStorage.vaultFileHasRecoveryPhrase();
+
+        Label compare = new Label(tr("reset.confirm.compare"));
+        compare.setWrapText(true);
+        compare.setMaxWidth(420);
+        Label phraseNote = new Label(tr(hasPhrase ? "reset.confirm.has.phrase" : "reset.confirm.no.phrase"));
+        phraseNote.setWrapText(true);
+        phraseNote.setMaxWidth(420);
+        phraseNote.getStyleClass().add(hasPhrase ? "changepw-warning" : "field-help");
 
         String phrase = tr("reset.confirm.phrase");
         Label prompt = new Label(tr("reset.confirm.prompt", phrase));
@@ -4381,10 +4622,14 @@ public class MainApp extends Application {
         confirmField.setPromptText(phrase);
         Label error = new Label();
         error.getStyleClass().add("error-label");
-        dialog.getDialogPane().setContent(new VBox(10, prompt, confirmField, error));
+        dialog.getDialogPane().setContent(new VBox(10, compare, phraseNote, new Separator(), prompt, confirmField, error));
 
         ButtonType okType = new ButtonType(tr("reset.confirm.button"), ButtonBar.ButtonData.OK_DONE);
         ButtonType cancelType = new ButtonType(tr("button.cancel"), ButtonBar.ButtonData.CANCEL_CLOSE);
+        ButtonType phraseType = new ButtonType(tr("reset.confirm.use.phrase"), ButtonBar.ButtonData.LEFT);
+        if (hasPhrase) {
+            dialog.getDialogPane().getButtonTypes().add(phraseType);
+        }
         dialog.getDialogPane().getButtonTypes().addAll(okType, cancelType);
 
         Node okButton = dialog.getDialogPane().lookupButton(okType);
@@ -4395,8 +4640,11 @@ public class MainApp extends Application {
             }
         });
 
-        Optional<ButtonType> result = dialog.showAndWait();
-        return result.isPresent() && result.get() == okType;
+        ButtonType result = dialog.showAndWait().orElse(cancelType);
+        if (result == okType) {
+            return ResetChoice.RESET;
+        }
+        return result == phraseType ? ResetChoice.USE_PHRASE : ResetChoice.CANCEL;
     }
 
     /** Aviso "reset agendado para tal data" logo depois de agendar. */
@@ -4442,10 +4690,13 @@ public class MainApp extends Application {
         Hyperlink forgot = new Hyperlink(tr("reset.link"));
         forgot.getStyleClass().add("reset-link");
         forgot.setOnAction(e -> {
-            if (confirmScheduleReset()) {
+            ResetChoice choice = confirmScheduleReset();
+            if (choice == ResetChoice.RESET) {
                 Instant when = VaultReset.schedule();
                 showResetScheduled(when);
                 dialog.close(); // não dá para abrir o cofre agora; encerra
+            } else if (choice == ResetChoice.USE_PHRASE && onRecoverWithPhrase()) {
+                dialog.close(); // já destravado pela recuperação
             }
         });
 

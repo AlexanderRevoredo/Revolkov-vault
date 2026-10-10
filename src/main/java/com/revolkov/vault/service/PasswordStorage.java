@@ -1026,6 +1026,27 @@ public class PasswordStorage {
     // Backup com registro (ver BackupRecord)
     // ------------------------------------------------------------------
 
+    /**
+     * true se o vault.dat desta máquina tem uma frase de recuperação
+     * configurada. Lê só o cabeçalho (que não é secreto: diz quais slots
+     * existem, não o que há neles), então funciona ANTES do desbloqueio —
+     * serve para a tela de "Esqueci a senha mestre" indicar a recuperação em
+     * vez do reset. Qualquer problema de leitura = false.
+     */
+    public static boolean vaultFileHasRecoveryPhrase() {
+        try {
+            byte[] head = new byte[MAGIC.length + 2];
+            try (java.io.InputStream in = Files.newInputStream(defaultDirectory().resolve("vault.dat"))) {
+                if (in.readNBytes(head, 0, head.length) < head.length) {
+                    return false;
+                }
+            }
+            return isV2(head) && head[MAGIC.length + 1] != 0;
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
+    }
+
     /** Registro do último backup criado deste cofre, se houver um. */
     public Optional<BackupRecord> backupRecord() {
         for (String line : metaLines(currentContent())) {
@@ -1097,7 +1118,7 @@ public class PasswordStorage {
             Files.deleteIfExists(temporary);
         }
         if (!Arrays.equals(Files.readAllBytes(destination), fileBytes)) {
-            throw new IOException("O arquivo gravado não confere com o backup gerado.");
+            throw new BackupVerificationException();
         }
         try {
             writeRaw(payload);
@@ -1105,6 +1126,13 @@ public class PasswordStorage {
             throw new BackupNotRecordedException(record, e);
         }
         return record;
+    }
+
+    /** A leitura de volta do arquivo de backup não confere com o que foi gerado. */
+    public static final class BackupVerificationException extends IOException {
+        BackupVerificationException() {
+            super("O arquivo gravado não confere com o backup gerado.");
+        }
     }
 
     /** O backup foi gravado e conferido, mas o registro não entrou no cofre. */
