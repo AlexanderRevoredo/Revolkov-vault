@@ -246,3 +246,5 @@
 .leak-progress { -fx-accent: #125c93; }
 .leak-progress > .track { -fx-background-color: #e3e8ef; }
 .attention-subgroup { -fx-text-fill: #4a5568; }
+
+.detail-dates { -fx-text-fill: #6a7482; }

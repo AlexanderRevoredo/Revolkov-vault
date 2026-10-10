@@ -1057,6 +1057,7 @@ public class MainApp extends Application {
             body.getChildren().add(notesCard);
         }
         body.getChildren().add(leakBanner(e));
+        body.getChildren().add(datesLine(e));
         body.getStyleClass().add("detail-body");
 
         ScrollPane sp = new ScrollPane(body);
@@ -1131,6 +1132,27 @@ public class MainApp extends Application {
         banner.setAccessibleText(String.join(" ", texts.getChildren().stream()
                 .map(n -> ((Label) n).getText()).toList()));
         return banner;
+    }
+
+    /**
+     * "Criada em … · Alterada em …" (formato v3). Credenciais de antes do v3
+     * não têm essas datas — o app não inventa: diz que são desconhecidas.
+     */
+    private Label datesLine(PasswordEntry e) {
+        String text;
+        if (e.getCreatedAt() <= 0 && e.getUpdatedAt() <= 0) {
+            text = tr("detail.dates.unknown");
+        } else if (e.getCreatedAt() <= 0) {
+            text = tr("detail.dates.updated.only", formatDateTime(e.getUpdatedAt()));
+        } else if (e.getUpdatedAt() <= e.getCreatedAt()) {
+            text = tr("detail.dates.created", formatDateTime(e.getCreatedAt()));
+        } else {
+            text = tr("detail.dates.both", formatDateTime(e.getCreatedAt()), formatDateTime(e.getUpdatedAt()));
+        }
+        Label l = new Label(text);
+        l.setWrapText(true);
+        l.getStyleClass().add("detail-dates");
+        return l;
     }
 
     private static void addLeakLine(VBox texts, String text) {
@@ -3240,12 +3262,16 @@ public class MainApp extends Application {
         // PasswordEntry não tem "setters" (é um objeto praticamente imutável),
         // então pra "editar" uma credencial a gente na verdade cria um objeto
         // NOVO com os dados atualizados e substitui o antigo na lista.
-        PasswordEntry newEntry = new PasswordEntry(
+        PasswordEntry draft = new PasswordEntry(
                 service.trim(), account.trim(), finalPassword,
                 url, notes,
                 upperCheck.isSelected(), lowerCheck.isSelected(),
                 numberCheck.isSelected(), symbolCheck.isSelected(),
                 normalizedPasswordLength());
+        // Identidade (formato v3): edição mantém o identificador e a data de
+        // criação da credencial editada; credencial nova ganha os seus agora.
+        long now = System.currentTimeMillis();
+        PasswordEntry newEntry = editingEntry != null ? draft.editedFrom(editingEntry, now) : draft.asNew(now);
 
         PasswordEntry previousEntry = editingEntry; // null = credencial nova
         // As mudanças são montadas numa CÓPIA da lista; `entries` (o que a
@@ -3871,7 +3897,9 @@ public class MainApp extends Application {
         }
         int added = 0;
         int skippedDup = 0;
-        for (PasswordEntry e : built.entries()) {
+        long importedAt = System.currentTimeMillis();
+        for (PasswordEntry imported : built.entries()) {
+            PasswordEntry e = imported.asNew(importedAt); // identificador e datas próprios
             String k = dedupeKey(e);
             boolean dup = keys.contains(k);
             if (dup && "skip".equals(mode)) {

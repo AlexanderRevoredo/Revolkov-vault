@@ -78,8 +78,11 @@ class FixtureCompatibilityTest extends VaultTestSupport {
 
         byte[] rewritten = Files.readAllBytes(vaultFile());
         assertArrayEquals(new byte[]{'R', 'V', 'K', 'V', 2, 1}, Arrays.copyOf(rewritten, 6));
-        // Mesmo tamanho: mesmos slots, mesmo conteúdo (só IV novo).
-        assertEquals(fixture("v2-com-frase.dat").length, rewritten.length);
+        // Mesmos slots (senha e frase), byte a byte: só o CONTEÚDO cifrado
+        // muda — ele passou para o formato interno v3 (JSON por linha), que é
+        // maior que as linhas antigas, por isso o tamanho não é comparado.
+        int header = 6 + 2 * 89;
+        assertArrayEquals(Arrays.copyOf(fixture("v2-com-frase.dat"), header), Arrays.copyOf(rewritten, header));
 
         assertSameEntries(fixtureEntries("B"), PasswordStorage.unlock(FIXTURE_PASSWORD_2.toCharArray()).loadAll());
         assertSameEntries(fixtureEntries("B"), PasswordStorage.unlockWithRecoveryPhrase(fixturePhrase()).peekEntries());

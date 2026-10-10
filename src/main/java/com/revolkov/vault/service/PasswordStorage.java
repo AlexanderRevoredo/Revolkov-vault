@@ -442,6 +442,47 @@ public class PasswordStorage {
         return storage;
     }
 
+    /*
+     * Formato interno v3 (uma linha JSON por credencial, com identificador e
+     * datas — ver PasswordEntry.toJsonLine). Abrir um cofre NÃO regrava nada:
+     * linhas antigas (8 ou 10 campos com "|") são lidas com um identificador
+     * determinístico (PasswordEntry.withStableIdFrom), igual em toda abertura,
+     * e passam a v3 no primeiro salvamento. Gravar ao abrir seria perigoso —
+     * ex.: um cofre aberto pelo vault.bak copiaria o vault.dat danificado por
+     * cima da cópia boa.
+     */
+    /** true se alguma linha de credencial ainda está num formato anterior ao v3. */
+    static boolean needsUpgrade(String content) {
+        for (String line : content.split("\n")) {
+            if (!line.isBlank() && !isMetaLine(line) && !PasswordEntry.isJsonLine(line)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Converte as linhas antigas em v3 (identificador novo, datas
+     * desconhecidas = 0), mantendo na mesma ordem as linhas que já são v3 e
+     * os metadados (resumo da verificação, registro de backup).
+     */
+    static String upgradeContent(String content) {
+        List<String> out = new ArrayList<>();
+        java.util.Map<String, Integer> seen = new java.util.HashMap<>();
+        for (String line : content.split("\n")) {
+            if (line.isBlank()) {
+                continue;
+            }
+            if (isMetaLine(line) || PasswordEntry.isJsonLine(line)) {
+                out.add(line);
+            } else {
+                int occurrence = seen.merge(line, 1, Integer::sum);
+                out.add(PasswordEntry.fromLine(line).withStableIdFrom(line, occurrence).toJsonLine());
+            }
+        }
+        return String.join("\n", out);
+    }
+
     /** Decifra e interpreta o conteúdo com uma dek JÁ validada; falha = arquivo danificado. */
     private static List<PasswordEntry> requireReadableContent(byte[] payload, SecretKey dek) throws VaultFileException {
         try {
@@ -466,6 +507,8 @@ public class PasswordStorage {
         String content = VaultCrypto.decrypt(parsed.payload(), legacyContentKey);
         try {
             parseEntries(content);
+            // Já sai em v3: uma gravação só (a versão anterior fica em vault.bak).
+            content = upgradeContent(content);
         } catch (RuntimeException e) {
             throw new VaultFileException(VaultFileException.Reason.CORRUPT, "O conteúdo do cofre está danificado.", e);
         }
@@ -940,9 +983,17 @@ public class PasswordStorage {
      */
     private static List<PasswordEntry> parseEntries(String content) {
         List<PasswordEntry> entries = new ArrayList<>();
+        java.util.Map<String, Integer> seen = new java.util.HashMap<>();
         for (String line : content.split("\n")) {
             if (!line.isBlank() && !isMetaLine(line)) {
-                entries.add(PasswordEntry.fromLine(line));
+                // v3 (JSON) ou formato antigo de 8/10 campos — os dois são lidos;
+                // o antigo ganha um identificador determinístico (sem gravar nada).
+                if (PasswordEntry.isJsonLine(line)) {
+                    entries.add(PasswordEntry.fromJsonLine(line));
+                } else {
+                    int occurrence = seen.merge(line, 1, Integer::sum);
+                    entries.add(PasswordEntry.fromLine(line).withStableIdFrom(line, occurrence));
+                }
             }
         }
         return entries;
@@ -1165,8 +1216,16 @@ public class PasswordStorage {
     public synchronized void saveAll(List<PasswordEntry> entries) throws IOException {
         // Os metadados (ex.: resumo da verificação) seguem junto: salvar uma
         // credencial não pode apagar o resultado da última verificação.
-        writeContent(joinContent(entries.stream().map(PasswordEntry::toLine).toList(),
-                metaLines(currentContent())));
+        // Sempre grava em v3. O app sempre dá identificador às credenciais que
+        // cria (PasswordEntry.asNew); um objeto ainda sem identificador ganha
+        // um determinístico pelo conteúdo — o mesmo a cada salvamento.
+        java.util.Map<String, Integer> seen = new java.util.HashMap<>();
+        List<String> lines = new ArrayList<>();
+        for (PasswordEntry e : entries) {
+            String legacy = e.toLine();
+            lines.add(e.withStableIdFrom(legacy, seen.merge(legacy, 1, Integer::sum)).toJsonLine());
+        }
+        writeContent(joinContent(lines, metaLines(currentContent())));
     }
 
     /** Cifra um conteúdo novo com a dek e grava. Usado por saveAll(). */

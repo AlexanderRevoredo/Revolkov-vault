@@ -1028,3 +1028,5 @@
 .leak-progress > .track { -fx-background-color: #1c2740; -fx-background-radius: 4px; }
 .leak-progress > .bar { -fx-background-radius: 4px; -fx-background-insets: 0; }
 .attention-subgroup { -fx-text-fill: #8a94a6; -fx-font-size: 12px; -fx-padding: 6px 0 0 0; }
+
+.detail-dates { -fx-text-fill: #6f7a8d; -fx-font-size: 11.5px; -fx-padding: 2px 0 0 2px; }
