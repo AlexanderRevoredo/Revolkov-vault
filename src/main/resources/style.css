@@ -1021,3 +1021,10 @@
 .backup-migration { -fx-padding: 10px 0 0 0; }
 .backup-section-label { -fx-text-fill: #8a94a6; -fx-font-size: 12.5px; -fx-font-weight: bold; }
 .backup-migration-row { -fx-padding: 4px 18px 4px 18px; }
+
+/* --- Segurança: falha visível, progresso e lista "Precisam de atenção" --- */
+.security-failed { -fx-text-fill: #ffb27f; -fx-font-size: 13px; -fx-font-weight: bold; }
+.leak-progress { -fx-accent: #3aa8ff; -fx-pref-height: 8px; }
+.leak-progress > .track { -fx-background-color: #1c2740; -fx-background-radius: 4px; }
+.leak-progress > .bar { -fx-background-radius: 4px; -fx-background-insets: 0; }
+.attention-subgroup { -fx-text-fill: #8a94a6; -fx-font-size: 12px; -fx-padding: 6px 0 0 0; }

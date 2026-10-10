@@ -44,10 +44,12 @@ import javafx.stage.Stage;
 import javafx.util.Duration;
 import com.revolkov.vault.model.PasswordEntry;
 import com.revolkov.vault.service.AppLog;
+import com.revolkov.vault.service.AutoBackup;
 import com.revolkov.vault.service.BackupFailure;
 import com.revolkov.vault.service.BackupPolicy;
 import com.revolkov.vault.service.BackupRecord;
 import com.revolkov.vault.service.Monogram;
+import com.revolkov.vault.service.SecurityReport;
 import com.revolkov.vault.service.SiteUrl;
 import com.revolkov.vault.ui.AppIcons;
 import com.revolkov.vault.service.ClipboardGuard;
@@ -155,6 +157,16 @@ public class MainApp extends Application {
     // Servem só para a faixa de vazamento do painel de detalhes.
     private long leakCheckedAtThisSession;
     private boolean leakLastAttemptFailed;
+    // Quando a última tentativa desta sessão falhou (0 = não falhou), para a
+    // página Segurança mostrar a falha em vez de só o resultado anterior.
+    private long leakLastFailedAt;
+    // Progresso e cancelamento da verificação em andamento (página Segurança).
+    private final javafx.beans.property.IntegerProperty leakProgressDone =
+            new javafx.beans.property.SimpleIntegerProperty();
+    private final javafx.beans.property.IntegerProperty leakProgressTotal =
+            new javafx.beans.property.SimpleIntegerProperty();
+    private final java.util.concurrent.atomic.AtomicBoolean leakCancelRequested =
+            new java.util.concurrent.atomic.AtomicBoolean();
 
     // Auto-lock por inatividade (ver armIdleLock / autoLock).
     private javafx.animation.Timeline idleTick;
@@ -170,6 +182,7 @@ public class MainApp extends Application {
     // (nunca/manual/semanal/mensal) como propriedade, para o botão
     // "Verificar senhas" e o card reagirem quando o modo muda.
     private VBox securityResultBox;
+    private VBox attentionBox; // lista "Precisam de atenção" da página Segurança
     private int securityTabIndex;
     private final javafx.beans.property.StringProperty leakCheckMode =
             new javafx.beans.property.SimpleStringProperty(UserPreferences.loadLeakCheckMode());
@@ -330,7 +343,43 @@ public class MainApp extends Application {
      */
     @Override
     public void stop() {
+        runAutoBackup(); // fechar o app = momento do backup automático (se mudou)
         clearClipboardIfOurs();
+    }
+
+    /**
+     * Backup automático (ver AutoBackup), chamado ao bloquear e ao fechar:
+     * se ligado e se o cofre mudou desde o último backup, salva uma cópia na
+     * pasta escolhida. Nunca impede o bloqueio nem o fechamento: uma falha é
+     * só registrada, e a página Backups mostra o aviso na próxima vez (ao
+     * fechar o app já não há tela para mostrar nada).
+     */
+    private void runAutoBackup() {
+        if (storage == null) {
+            return;
+        }
+        Path folder = UserPreferences.loadAutoBackupDir();
+        if (folder == null) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        try {
+            AutoBackup.Result r = AutoBackup.runIfNeeded(storage, folder, now, false);
+            if (r.outcome() == AutoBackup.Outcome.CREATED) {
+                UserPreferences.saveLastBackupAt(now);
+            }
+            UserPreferences.clearAutoBackupFailure();
+        } catch (PasswordStorage.BackupNotRecordedException e) {
+            // O arquivo existe e confere; só o registro no cofre falhou.
+            UserPreferences.saveLastBackupAt(now);
+            UserPreferences.clearAutoBackupFailure();
+        } catch (IOException e) {
+            AppLog.plain("backup automático falhou", e);
+            UserPreferences.saveAutoBackupFailure(now, BackupFailure.classify(e, folder.resolve("x.rvkv")).name());
+        } catch (RuntimeException e) {
+            AppLog.plain("backup automático falhou (erro inesperado)", e);
+            UserPreferences.saveAutoBackupFailure(now, BackupFailure.Reason.OTHER.name());
+        }
     }
 
     /**
@@ -1584,8 +1633,82 @@ public class MainApp extends Application {
         });
         privacyToggle.setAccessibleRole(javafx.scene.AccessibleRole.TOGGLE_BUTTON);
 
-        return new VBox(16, responsiveRow(resultCard, scheduleCard, 720),
+        // --- Card "Precisam de atenção": vazadas, reutilizadas e fracas ---
+        attentionBox = new VBox(14);
+        refreshAttentionList();
+        VBox attentionCard = new VBox(12, cardTitle(tr("attention.title")), attentionBox);
+        attentionCard.getStyleClass().addAll("detail-card", "security-card");
+
+        return new VBox(16, responsiveRow(resultCard, scheduleCard, 720), attentionCard,
                 new VBox(8, privacyShort, new VBox(6, privacyToggle, privacyLong)));
+    }
+
+    /**
+     * Lista "Precisam de atenção": três grupos, cada credencial clicável
+     * (abre em Meu cofre).
+     *   - Vazadas: do resumo da última verificação completa (LeakCheckSummary),
+     *     gravado no cofre — continua aqui depois de reabrir o app;
+     *   - Reutilizadas e fracas: calculadas na hora, sem internet (SecurityReport).
+     */
+    private void refreshAttentionList() {
+        if (attentionBox == null) {
+            return;
+        }
+        attentionBox.getChildren().clear();
+        Optional<LeakCheckSummary> summary = storage == null ? Optional.empty() : storage.leakCheckSummary();
+        List<PasswordEntry> pwned = summary.map(s -> entries.stream().filter(s::affects)
+                .sorted(Comparator.comparing(e -> e.getService().toLowerCase(Locale.ROOT))).toList())
+                .orElse(List.of());
+        List<List<PasswordEntry>> reused = SecurityReport.reused(entries);
+        List<PasswordEntry> weak = SecurityReport.weak(entries, strengthEvaluator);
+
+        if (pwned.isEmpty() && reused.isEmpty() && weak.isEmpty()) {
+            Label ok = new Label(summary.isPresent() ? tr("attention.none") : tr("attention.none.unchecked"));
+            ok.setWrapText(true);
+            ok.getStyleClass().add("field-help");
+            attentionBox.getChildren().add(ok);
+            return;
+        }
+        if (!pwned.isEmpty()) {
+            attentionBox.getChildren().add(attentionGroup(tr("attention.pwned", pwned.size()),
+                    tr("attention.pwned.help"), List.of(pwned)));
+        }
+        if (summary.isPresent() && summary.get().pwned() > pwned.size()) {
+            Label gone = new Label(tr("leakcheck.affected.changed"));
+            gone.setWrapText(true);
+            gone.getStyleClass().add("field-help");
+            attentionBox.getChildren().add(gone);
+        }
+        if (!reused.isEmpty()) {
+            int count = reused.stream().mapToInt(List::size).sum();
+            attentionBox.getChildren().add(attentionGroup(tr("attention.reused", count, reused.size()),
+                    tr("attention.reused.help"), reused));
+        }
+        if (!weak.isEmpty()) {
+            attentionBox.getChildren().add(attentionGroup(tr("attention.weak", weak.size()),
+                    tr("attention.weak.help"), List.of(weak)));
+        }
+    }
+
+    /** Um grupo da lista: título com contagem, explicação curta e as credenciais (subgrupos separados). */
+    private Region attentionGroup(String title, String help, List<List<PasswordEntry>> groups) {
+        Label t = new Label(title);
+        t.getStyleClass().add("field-label");
+        Label h = new Label(help);
+        h.setWrapText(true);
+        h.getStyleClass().add("field-help");
+        VBox box = new VBox(4, t, h);
+        for (int i = 0; i < groups.size(); i++) {
+            VBox list = new VBox(2);
+            groups.get(i).forEach(e -> list.getChildren().add(affectedRow(e)));
+            if (groups.size() > 1) {
+                Label same = new Label(tr("attention.reused.group", i + 1));
+                same.getStyleClass().add("attention-subgroup");
+                box.getChildren().add(same);
+            }
+            box.getChildren().add(list);
+        }
+        return box;
     }
 
     /** Setinha do "mostrar/ocultar": ▸ fechado, ▾ aberto. */
@@ -1693,45 +1816,70 @@ public class MainApp extends Application {
         List<Node> extra = new ArrayList<>();
 
         if (leakCheckRunning.get()) {
-            state.setText(tr("leakcheck.state.running"));
+            // Em andamento: "Verificando 12 de 40 senhas…", barra e Cancelar.
+            state.textProperty().bind(Bindings.createStringBinding(
+                    () -> tr("leakcheck.state.progress", leakProgressDone.get(), leakProgressTotal.get()),
+                    leakProgressDone, leakProgressTotal));
             state.getStyleClass().add("security-state");
-        } else if (found.isEmpty()) {
-            state.setText(tr("leakcheck.state.none"));
-            state.getStyleClass().add("security-state");
-            next.setText("never".equals(leakCheckMode.get())
-                    ? tr("leakcheck.state.off.next") : tr("leakcheck.state.none.next"));
+            ProgressBar bar = new ProgressBar();
+            bar.progressProperty().bind(Bindings.createDoubleBinding(
+                    () -> leakProgressTotal.get() == 0 ? 0 : (double) leakProgressDone.get() / leakProgressTotal.get(),
+                    leakProgressDone, leakProgressTotal));
+            bar.setMaxWidth(Double.MAX_VALUE);
+            bar.getStyleClass().add("leak-progress");
+            Button cancel = new Button(tr("leakcheck.cancel"));
+            cancel.getStyleClass().add("button-secondary");
+            cancel.setOnAction(e -> {
+                leakCancelRequested.set(true);
+                cancel.setDisable(true);
+                cancel.setText(tr("leakcheck.cancelling"));
+            });
+            HBox.setHgrow(bar, Priority.ALWAYS);
+            HBox row = new HBox(12, bar, cancel);
+            row.setAlignment(Pos.CENTER_LEFT);
+            extra.add(row);
+            next.setText(tr("leakcheck.state.progress.note"));
         } else {
-            LeakCheckSummary s = found.get();
-            detail.setText(tr(s.checked() == 1 ? "leakcheck.state.meta.one" : "leakcheck.state.meta.other",
-                    s.checked(), formatDateTime(s.checkedAt())));
-            if (!s.anyPwned()) {
-                state.setText(tr("leakcheck.state.clean"));
-                state.getStyleClass().add("security-state-ok");
-                next.setText(nextLeakCheckText(s));
+            if (leakLastFailedAt > 0) {
+                // A última tentativa falhou: isso vem primeiro, e o resultado
+                // que aparece embaixo é identificado como ANTERIOR.
+                Label failed = new Label(tr("leakcheck.state.failed", formatDateTime(leakLastFailedAt)));
+                failed.setWrapText(true);
+                failed.getStyleClass().add("security-failed");
+                securityResultBox.getChildren().setAll(failed);
+            }
+            if (found.isEmpty()) {
+                state.setText(tr("leakcheck.state.none"));
+                state.getStyleClass().add("security-state");
+                next.setText("never".equals(leakCheckMode.get())
+                        ? tr("leakcheck.state.off.next") : tr("leakcheck.state.none.next"));
             } else {
-                state.setText(tr(s.pwned() == 1 ? "leakcheck.state.pwned.one" : "leakcheck.state.pwned.other",
-                        s.pwned()));
-                state.getStyleClass().add("security-state-pwned");
-                next.setText(tr("leakcheck.state.pwned.next"));
-                List<PasswordEntry> affected = entries.stream().filter(s::affects)
-                        .sorted(Comparator.comparing(e -> e.getService().toLowerCase(Locale.ROOT)))
-                        .toList();
-                if (!affected.isEmpty()) {
-                    Label title = new Label(tr("leakcheck.affected.title"));
-                    title.getStyleClass().add("field-label");
-                    VBox list = new VBox(2);
-                    affected.forEach(e -> list.getChildren().add(affectedRow(e)));
-                    extra.add(new VBox(6, title, list));
-                }
-                if (affected.size() < s.pwned()) {
-                    Label gone = new Label(tr("leakcheck.affected.changed"));
-                    gone.setWrapText(true);
-                    gone.getStyleClass().add("field-help");
-                    extra.add(gone);
+                LeakCheckSummary s = found.get();
+                detail.setText((leakLastFailedAt > 0 ? tr("leakcheck.state.previous") + " " : "")
+                        + tr(s.checked() == 1 ? "leakcheck.state.meta.one" : "leakcheck.state.meta.other",
+                        s.checked(), formatDateTime(s.checkedAt())));
+                if (!s.anyPwned()) {
+                    state.setText(tr("leakcheck.state.clean"));
+                    state.getStyleClass().add("security-state-ok");
+                    next.setText(nextLeakCheckText(s));
+                    Label note = new Label(tr("leakcheck.state.clean.note"));
+                    note.setWrapText(true);
+                    note.getStyleClass().add("field-help");
+                    extra.add(note);
+                } else {
+                    state.setText(tr(s.pwned() == 1 ? "leakcheck.state.pwned.one" : "leakcheck.state.pwned.other",
+                            s.pwned()));
+                    state.getStyleClass().add("security-state-pwned");
+                    next.setText(tr("leakcheck.state.pwned.next.list"));
                 }
             }
         }
-        securityResultBox.getChildren().setAll(state);
+        boolean keepFailure = !leakCheckRunning.get() && leakLastFailedAt > 0;
+        if (keepFailure) {
+            securityResultBox.getChildren().add(state);
+        } else {
+            securityResultBox.getChildren().setAll(state);
+        }
         if (!detail.getText().isEmpty()) {
             securityResultBox.getChildren().add(detail);
         }
@@ -1739,6 +1887,9 @@ public class MainApp extends Application {
             securityResultBox.getChildren().add(next);
         }
         securityResultBox.getChildren().addAll(extra);
+        if (attentionBox != null && !leakCheckRunning.get()) {
+            refreshAttentionList();
+        }
     }
 
     /** Linha clicável (ícone + nome + conta) de uma credencial afetada. */
@@ -1854,6 +2005,7 @@ public class MainApp extends Application {
         } else if ("remove".equals(choice[0])) {
             try {
                 storage.removeRecoveryPhrase();
+                notifyAutoBackupAfterAccessChange();
             } catch (java.io.UncheckedIOException ex) {
                 AppLog.plain("falha ao remover a frase de recuperação", ex);
                 showError(tr("security.recovery.failed"));
@@ -1876,7 +2028,46 @@ public class MainApp extends Application {
             return;
         }
         showRecoveryPhraseScreen(phrase);
+        notifyAutoBackupAfterAccessChange();
         showNav("security"); // reconstroi a página pra refletir o novo estado
+    }
+
+    /**
+     * Depois de mudar QUEM abre o cofre (senha mestre trocada, frase gerada
+     * de novo ou removida): se o backup automático está ligado, cria já uma
+     * cópia nova — que abre com o acesso atual. As cópias anteriores da pasta
+     * continuam abrindo com o acesso de antes (senha e frase da época).
+     * Devolve o texto para mostrar ("" se o recurso está desligado).
+     */
+    private String autoBackupAfterAccessChange() {
+        Path folder = UserPreferences.loadAutoBackupDir();
+        if (storage == null || folder == null) {
+            return "";
+        }
+        long now = System.currentTimeMillis();
+        try {
+            AutoBackup.Result r = AutoBackup.runIfNeeded(storage, folder, now, true);
+            UserPreferences.saveLastBackupAt(now);
+            UserPreferences.clearAutoBackupFailure();
+            return tr("access.change.auto.done", r.file().getFileName().toString());
+        } catch (PasswordStorage.BackupNotRecordedException e) {
+            UserPreferences.saveLastBackupAt(now);
+            return tr("access.change.auto.done", e.record().fileName());
+        } catch (IOException | RuntimeException e) {
+            AppLog.plain("cópia automática depois de mudar o acesso falhou", e);
+            BackupFailure.Reason reason = e instanceof IOException io
+                    ? BackupFailure.classify(io, folder.resolve("x.rvkv")) : BackupFailure.Reason.OTHER;
+            UserPreferences.saveAutoBackupFailure(now, reason.name());
+            return tr("access.change.auto.failed", tr("autobackup.reason." + reason.name().toLowerCase(Locale.ROOT)));
+        }
+    }
+
+    /** Mesma coisa, mostrando o resultado numa janela (frase gerada/removida). */
+    private void notifyAutoBackupAfterAccessChange() {
+        String note = autoBackupAfterAccessChange();
+        if (!note.isEmpty()) {
+            showInfo(tr("access.change.auto.header"), note);
+        }
     }
 
     /** Estado do backup do cofre ABERTO, a partir do que dá para saber com certeza. */
@@ -1895,7 +2086,7 @@ public class MainApp extends Application {
     private Region buildBackupPage() {
         VBox box = pageBody();
         box.getStyleClass().add("backup-page");
-        box.getChildren().addAll(buildBackupMainCard(), buildRestoreCard(), buildMigrationSection());
+        box.getChildren().addAll(buildBackupMainCard(), buildAutoBackupCard(), buildRestoreCard(), buildMigrationSection());
         return box;
     }
 
@@ -1948,6 +2139,124 @@ public class MainApp extends Application {
             card.getChildren().add(backupNote(tr("backup.hint.not.monitored")));
         }
         return card;
+    }
+
+    /**
+     * Cartão "Backup automático": desligado até a pessoa escolher uma pasta.
+     * Ligado, mostra a pasta e a regra (ao bloquear/fechar, se mudou; 10
+     * cópias). Uma falha registrada (ver runAutoBackup) aparece aqui.
+     */
+    private Region buildAutoBackupCard() {
+        Path folder = UserPreferences.loadAutoBackupDir();
+        long failedAt = UserPreferences.loadAutoBackupFailedAt();
+        boolean failed = folder != null && failedAt > 0;
+
+        Label title = new Label(tr("autobackup.title"));
+        title.getStyleClass().add("backup-card-title-secondary");
+        javafx.scene.shape.Circle dot = new javafx.scene.shape.Circle(4);
+        dot.getStyleClass().addAll("backup-dot",
+                folder == null ? "backup-dot-none" : failed ? "backup-dot-changed" : "backup-dot-up_to_date");
+        Label status = new Label(folder == null ? tr("autobackup.state.off")
+                : failed ? tr("autobackup.state.failed", formatDateTime(failedAt), autoBackupReasonText())
+                : tr("autobackup.state.on", AutoBackup.KEEP));
+        status.setWrapText(true);
+        status.getStyleClass().add("backup-status");
+        HBox statusRow = new HBox(8, dot, status);
+        statusRow.setAlignment(Pos.TOP_LEFT);
+        VBox texts = new VBox(4, title, statusRow);
+        if (folder != null) {
+            Label path = new Label(folder.toString());
+            path.setWrapText(true);
+            path.getStyleClass().add("detail-value");
+            texts.getChildren().add(path);
+        }
+        Label desc = new Label(tr("autobackup.desc", AutoBackup.KEEP));
+        desc.setWrapText(true);
+        desc.getStyleClass().add("backup-desc");
+        texts.getChildren().add(desc);
+
+        Button choose = new Button(tr(folder == null ? "autobackup.choose" : "autobackup.change"));
+        choose.getStyleClass().add("button-secondary");
+        choose.setMinWidth(Region.USE_PREF_SIZE);
+        choose.setOnAction(e -> onChooseAutoBackupFolder());
+        VBox card = new VBox(actionRow(AppIcons.FILE, texts, choose));
+        if (folder != null) {
+            Button open = new Button(tr("backup.created.open.folder"));
+            open.getStyleClass().add("button-ghost");
+            open.setOnAction(e -> {
+                try {
+                    java.awt.Desktop.getDesktop().open(folder.toFile());
+                } catch (IOException | RuntimeException ex) {
+                    AppLog.plain("falha ao abrir a pasta do backup automático", ex);
+                    setStatus(tr("backup.created.open.failed"), false);
+                }
+            });
+            Button off = new Button(tr("autobackup.turn.off"));
+            off.getStyleClass().add("button-ghost");
+            off.setOnAction(e -> {
+                UserPreferences.saveAutoBackupDir(null);
+                refreshBackupPageIfShown();
+                setStatus(tr("autobackup.turned.off"), true);
+            });
+            HBox extra = new HBox(4, open, off);
+            extra.setPadding(new Insets(2, 0, 0, 26));
+            card.getChildren().add(extra);
+        }
+        card.getStyleClass().addAll("detail-card", "backup-card");
+        return card;
+    }
+
+    private String autoBackupReasonText() {
+        String saved = UserPreferences.loadAutoBackupFailedReason();
+        BackupFailure.Reason reason;
+        try {
+            reason = BackupFailure.Reason.valueOf(saved);
+        } catch (IllegalArgumentException e) {
+            reason = BackupFailure.Reason.OTHER;
+        }
+        return tr("autobackup.reason." + reason.name().toLowerCase(Locale.ROOT));
+    }
+
+    /**
+     * Escolher (ou trocar) a pasta do backup automático. Pede a senha mestre
+     * antes, como o backup manual: mandar cópias do cofre para uma pasta é
+     * exatamente o que alguém com o app aberto e sem supervisão faria. Confere
+     * que dá para gravar e já cria a primeira cópia, para a pessoa ver que
+     * funciona.
+     */
+    private void onChooseAutoBackupFolder() {
+        if (!askMasterPassword()) {
+            return;
+        }
+        javafx.stage.DirectoryChooser chooser = new javafx.stage.DirectoryChooser();
+        chooser.setTitle(tr("autobackup.chooser.title"));
+        Path current = UserPreferences.loadAutoBackupDir();
+        if (current != null && Files.isDirectory(current)) {
+            chooser.setInitialDirectory(current.toFile());
+        }
+        File chosen = chooser.showDialog(primaryStage);
+        if (chosen == null) {
+            return;
+        }
+        Path folder = chosen.toPath();
+        long now = System.currentTimeMillis();
+        try {
+            AutoBackup.checkWritable(folder);
+            AutoBackup.Result r = AutoBackup.runIfNeeded(storage, folder, now, true);
+            UserPreferences.saveAutoBackupDir(folder);
+            UserPreferences.saveLastBackupAt(now);
+            refreshBackupPageIfShown();
+            setStatus(tr("autobackup.turned.on", r.file().getFileName().toString()), true);
+        } catch (PasswordStorage.BackupNotRecordedException e) {
+            UserPreferences.saveAutoBackupDir(folder); // a cópia existe e confere
+            refreshBackupPageIfShown();
+            showBackupCreated(e.record() == null ? folder : folder.resolve(e.record().fileName()), true);
+        } catch (IOException e) {
+            // Não liga: uma pasta que já falhou na primeira cópia só daria
+            // uma falsa sensação de proteção.
+            AppLog.plain("pasta do backup automático recusada", e);
+            showError(backupFailureText(e, folder.resolve("x.rvkv")));
+        }
     }
 
     private Region buildRestoreCard() {
@@ -2219,6 +2528,9 @@ public class MainApp extends Application {
         // não espera ninguém, então a edição é descartada — e a pessoa é
         // avisada ao desbloquear, em vez de descobrir sozinha que sumiu.
         boolean discardedEdit = formOpen && formIsDirty();
+        // Antes de largar o cofre: backup automático do que já está SALVO
+        // (a edição em aberto não entra — ela nem foi gravada no cofre).
+        runAutoBackup();
         // Tudo o que é visível ou copiável sai ANTES do diálogo de desbloqueio
         // abrir: a janela principal continua atrás dele, e um formulário
         // aberto mostraria a senha digitada para quem chegasse ao computador.
@@ -2229,6 +2541,7 @@ public class MainApp extends Application {
         formOpen = false;
         clearClipboardIfOurs();
         leakCheckSession.invalidate(); // resultado que chegar depois é descartado
+        leakCancelRequested.set(true); // e a consulta em andamento para logo
         leakCheckRunning.set(false);
         showNotice(null);
         storage = null;
@@ -2237,6 +2550,7 @@ public class MainApp extends Application {
         leakCounts.clear();
         leakCheckedAtThisSession = 0;
         leakLastAttemptFailed = false;
+        leakLastFailedAt = 0;
         showLockedView();
         if (unlockExistingVault() && storage != null) {
             entries.setAll(storage.loadAll());
@@ -2448,6 +2762,12 @@ public class MainApp extends Application {
             setStatus(tr("leakcheck.running"), false);
             return;
         }
+        // senha distinta -> credenciais que a usam (cada senha é consultada uma vez)
+        Map<String, List<PasswordEntry>> byPassword = toCheck.stream()
+                .collect(Collectors.groupingBy(PasswordEntry::getPassword));
+        leakCancelRequested.set(false);
+        leakProgressDone.set(0);
+        leakProgressTotal.set(byPassword.size());
         leakCheckRunning.set(true);
         refreshSecurityResult();
         boolean single = toCheck.size() == 1;
@@ -2455,16 +2775,27 @@ public class MainApp extends Application {
         setStatus(tr("leakcheck.running"), false);
 
         Thread worker = new Thread(() -> {
-            // senha distinta -> credenciais que a usam
-            Map<String, List<PasswordEntry>> byPassword = toCheck.stream()
-                    .collect(Collectors.groupingBy(PasswordEntry::getPassword));
 
             List<String> pwnedServices = new ArrayList<>();
             Map<PasswordEntry, Long> results = new IdentityHashMap<>();
             long lastPrevalence = 0;
             try {
+                int done = 0;
                 for (Map.Entry<String, List<PasswordEntry>> pwGroup : byPassword.entrySet()) {
+                    if (leakCancelRequested.get()) {
+                        // Cancelado: nada parcial é gravado nem mostrado como
+                        // resultado — o resumo anterior continua valendo.
+                        Platform.runLater(() -> {
+                            if (finishLeakCheck(ticket)) {
+                                setStatus(tr("leakcheck.cancelled"), false);
+                                refreshSecurityResult();
+                            }
+                        });
+                        return;
+                    }
                     long count = pwnedPasswordsClient.prevalence(pwGroup.getKey());
+                    int progress = ++done;
+                    Platform.runLater(() -> leakProgressDone.set(progress));
                     for (PasswordEntry e : pwGroup.getValue()) {
                         results.put(e, count);
                     }
@@ -2485,7 +2816,10 @@ public class MainApp extends Application {
                 Platform.runLater(() -> {
                     if (finishLeakCheck(ticket)) {
                         leakLastAttemptFailed = true;
-                        setStatus(tr("leakcheck.offline"), false);
+                        leakLastFailedAt = System.currentTimeMillis();
+                        // Faixa persistente (não a barra de 8 s): a falha precisa
+                        // ser vista, senão parece que a verificação nem rodou.
+                        showNotice(tr("leakcheck.failed.notice", formatDateTime(leakLastFailedAt)));
                         refreshSecurityResult();
                         if (!formOpen && selectedEntry() != null && "vault".equals(currentNav)) {
                             renderDetail(selectedEntry());
@@ -2507,7 +2841,12 @@ public class MainApp extends Application {
                 }
                 leakCounts.putAll(results);
                 leakCheckedAtThisSession = checkedAt;
+                if (leakLastAttemptFailed && noticeText != null
+                        && noticeText.equals(tr("leakcheck.failed.notice", formatDateTime(leakLastFailedAt)))) {
+                    showNotice(null); // a falha anterior foi resolvida
+                }
                 leakLastAttemptFailed = false;
+                leakLastFailedAt = 0;
                 if (!formOpen && selectedEntry() != null && results.containsKey(selectedEntry())) {
                     renderDetail(selectedEntry());
                 }
@@ -3201,6 +3540,7 @@ public class MainApp extends Application {
             leakCounts.clear();
             leakCheckedAtThisSession = 0;
             leakLastAttemptFailed = false;
+            leakLastFailedAt = 0;
             if ("vault".equals(currentNav) || "backup".equals(currentNav)) {
                 showNav(currentNav); // o estado do backup é o do cofre restaurado
             }
@@ -3812,7 +4152,7 @@ public class MainApp extends Application {
                         scheduleClipboardClear(value);
                     }
                 } else {
-                    setStatus(tr("status.copy.failed"), false);
+                    showNotice(tr("status.copy.failed")); // faixa: some só quando a pessoa dispensa
                 }
             });
         });
@@ -5007,12 +5347,15 @@ public class MainApp extends Application {
             return;
         }
         UserPreferences.markBackupPendingIfNeeded();
+        // Com o backup automático ligado, a cópia mais nova da pasta passa a
+        // ser uma que abre com a senha NOVA — sem esperar o próximo bloqueio.
+        String autoNote = autoBackupAfterAccessChange();
         Alert done = new Alert(Alert.AlertType.CONFIRMATION);
         applyTheme(done.getDialogPane());
         loadDialogIcon(done);
         done.setTitle(tr("security.changepw.title"));
         done.setHeaderText(tr("security.changepw.done.header"));
-        setWrappingContent(done, tr("security.changepw.done.body"));
+        setWrappingContent(done, tr("security.changepw.done.body") + (autoNote.isEmpty() ? "" : "\n\n" + autoNote));
         ButtonType backupNow = new ButtonType(tr("security.changepw.backup.now"), ButtonBar.ButtonData.OK_DONE);
         ButtonType later = new ButtonType(tr("security.changepw.backup.later"), ButtonBar.ButtonData.CANCEL_CLOSE);
         done.getButtonTypes().setAll(backupNow, later);

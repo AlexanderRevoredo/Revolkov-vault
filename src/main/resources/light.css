@@ -132,7 +132,8 @@
 .options-pane > .title:hover { -fx-background-color: #e6f0fa; }
 .options-pane > .title > .text { -fx-fill: #0d5288; }
 .options-pane > .title > .arrow-button > .arrow { -fx-background-color: #125c93; }
-.disclosure { -fx-text-fill: #0d5288; }
+/* .button do tema claro (carregado depois) pintaria o fundo de azul: fica transparente. */
+.disclosure { -fx-background-color: transparent; -fx-text-fill: #0d5288; }
 .disclosure:hover { -fx-background-color: #e4e9f0; }
 .disclosure:focused { -fx-border-color: #125c93; }
 .disclosure-arrow { -fx-fill: #125c93; }
@@ -239,3 +240,9 @@
 .backup-rule { -fx-background-color: #e3e8ef; }
 .app-icon-large { -fx-stroke: #4a5a72; }
 .backup-section-label { -fx-text-fill: #4a5568; }
+
+/* --- Segurança: falha visível, progresso e lista "Precisam de atenção" --- */
+.security-failed { -fx-text-fill: #8a3a0a; }
+.leak-progress { -fx-accent: #125c93; }
+.leak-progress > .track { -fx-background-color: #e3e8ef; }
+.attention-subgroup { -fx-text-fill: #4a5568; }

@@ -311,6 +311,51 @@ public class UserPreferences {
         write(LIST_SHOW_ACCOUNT_KEY, Boolean.toString(show));
     }
 
+    // Backup automático (ver AutoBackup): a pasta escolhida (vazio = desligado)
+    // e a última falha, para a página Backups avisar na próxima vez — a falha
+    // pode ter acontecido ao fechar o app, quando já não havia tela.
+    private static final String AUTO_BACKUP_DIR_KEY = "autobackup.dir";
+    private static final String AUTO_BACKUP_FAIL_AT_KEY = "autobackup.failedAt";
+    private static final String AUTO_BACKUP_FAIL_REASON_KEY = "autobackup.failedReason";
+
+    /** Pasta do backup automático, ou null se o recurso está desligado. */
+    public static java.nio.file.Path loadAutoBackupDir() {
+        String saved = read().getProperty(AUTO_BACKUP_DIR_KEY, "").trim();
+        if (saved.isEmpty()) {
+            return null;
+        }
+        try {
+            return java.nio.file.Path.of(saved);
+        } catch (RuntimeException e) {
+            return null; // valor estragado no arquivo = desligado
+        }
+    }
+
+    public static void saveAutoBackupDir(java.nio.file.Path folder) {
+        write(AUTO_BACKUP_DIR_KEY, folder == null ? "" : folder.toAbsolutePath().toString());
+        clearAutoBackupFailure();
+    }
+
+    public static void saveAutoBackupFailure(long epochMillis, String reason) {
+        write(AUTO_BACKUP_FAIL_AT_KEY, Long.toString(epochMillis));
+        write(AUTO_BACKUP_FAIL_REASON_KEY, reason == null ? "" : reason);
+    }
+
+    public static void clearAutoBackupFailure() {
+        write(AUTO_BACKUP_FAIL_AT_KEY, "0");
+        write(AUTO_BACKUP_FAIL_REASON_KEY, "");
+    }
+
+    /** Instante da última falha do backup automático; 0 = nenhuma pendente. */
+    public static long loadAutoBackupFailedAt() {
+        return readNumber(AUTO_BACKUP_FAIL_AT_KEY);
+    }
+
+    /** Nome do BackupFailure.Reason da última falha ("" se não houver). */
+    public static String loadAutoBackupFailedReason() {
+        return read().getProperty(AUTO_BACKUP_FAIL_REASON_KEY, "");
+    }
+
     // Opções do gerador que NÃO são gravadas em cada credencial (isso mudaria
     // o formato do cofre): excluir ambíguos, modo frase-senha e nº de palavras.
     private static final String GEN_NO_AMBIGUOUS_KEY = "generator.excludeAmbiguous";
