@@ -42,6 +42,16 @@ public final class AppIcons {
     /** Duas setas opostas: trazer de outro lugar (importar). */
     public static final String SWAP = "M4 8h15 M15 4l4 4 -4 4 M20 16H5 M9 12l-4 4 4 4";
 
+    /** Estrela de cinco pontas: favorita. Preenchida pela classe "app-icon-star-on". */
+    public static final String STAR =
+            "M12 3.6l2.6 5.3l5.8 0.85l-4.2 4.1l1 5.8L12 16.9l-5.2 2.75l1 -5.8l-4.2 -4.1l5.8 -0.85z";
+
+    /** Folha com linhas de texto: nota segura. */
+    public static final String NOTE = "M6 3h12a1 1 0 0 1 1 1v16a1 1 0 0 1 -1 1H6a1 1 0 0 1 -1 -1V4a1 1 0 0 1 1 -1z"
+            + "M8.5 8h7M8.5 12h7M8.5 16h4";
+    /** X: remover. */
+    public static final String CLOSE = "M6.5 6.5l11 11M17.5 6.5l-11 11";
+
     private AppIcons() {
     }
 

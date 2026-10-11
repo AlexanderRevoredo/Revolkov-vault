@@ -248,3 +248,78 @@
 .attention-subgroup { -fx-text-fill: #4a5568; }
 
 .detail-dates { -fx-text-fill: #6a7482; }
+
+/* --- Desbloqueio: cores claras, geometria definida em style.css. --- */
+.dialog-pane.unlock-dialog { -fx-background-color: #f7f9fc; }
+.unlock-dialog .unlock-title { -fx-text-fill: #0b1526; }
+.unlock-dialog .unlock-subtitle { -fx-text-fill: #4a5568; }
+.unlock-dialog .unlock-field-label { -fx-text-fill: #243246; }
+.unlock-dialog .unlock-password-row { -fx-background-color: #ffffff; -fx-border-color: #7d8ba0; }
+.unlock-dialog .unlock-password-row:focused {
+    -fx-border-color: #125c93;
+    -fx-effect: dropshadow(gaussian, rgba(18, 92, 147, 0.18), 5, 0.2, 0, 0);
+}
+.unlock-dialog .unlock-password-input,
+.unlock-dialog .unlock-password-input:focused {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-text-fill: #0f1828;
+    -fx-prompt-text-fill: #5a6577;
+}
+.unlock-dialog .unlock-eye { -fx-background-color: transparent; -fx-text-fill: #4a5568; }
+.unlock-dialog .unlock-eye:hover { -fx-background-color: #eef2f7; }
+.unlock-dialog .unlock-eye:focused { -fx-border-color: #125c93; }
+.unlock-dialog .unlock-eye .app-icon { -fx-stroke: #4a5568; }
+.unlock-dialog .unlock-eye:hover .app-icon { -fx-stroke: #0f1828; }
+.unlock-dialog .unlock-submit { -fx-background-color: #1763bd; -fx-text-fill: #ffffff; }
+.unlock-dialog .unlock-submit:hover { -fx-background-color: #1b6bcc; }
+.unlock-dialog .unlock-submit:pressed { -fx-background-color: #1254a5; }
+.unlock-dialog .unlock-submit:focused { -fx-border-color: #0b315c; }
+.unlock-dialog .unlock-submit:disabled { -fx-background-color: #dce5f1; -fx-text-fill: #4a5568; }
+.unlock-dialog .unlock-recovery-link,
+.unlock-dialog .unlock-recovery-link:visited { -fx-text-fill: #125c93; }
+.unlock-dialog .unlock-help-link,
+.unlock-dialog .unlock-help-link:visited { -fx-text-fill: #4a5568; }
+.unlock-dialog .unlock-recovery-link:hover,
+.unlock-dialog .unlock-help-link:hover { -fx-background-color: #e7eef7; }
+.unlock-dialog .unlock-recovery-link:focused,
+.unlock-dialog .unlock-help-link:focused { -fx-border-color: #125c93; }
+.unlock-dialog .unlock-feedback { -fx-text-fill: #b91c1c; }
+.unlock-help-content .label { -fx-text-fill: #243246; }
+.unlock-help-content .field-help { -fx-text-fill: #4a5568; }
+
+/* --- Histórico de senhas (base em style.css: só espaçamento, sem cores próprias) --- */
+.history-card { -fx-background-color: #ffffff; -fx-border-color: #dfe4ec; }
+.history-row { }
+.history-actions { }
+
+/* --- Lixeira (base em style.css: só espaçamento) --- */
+.trash-row { }
+
+/* --- Favoritas e etiquetas --- */
+.app-icon-star-on { -fx-fill: #d99a00; -fx-stroke: #d99a00; }
+.tag-chip { -fx-background-color: #e8f0fa; -fx-border-color: #c9d8ea; -fx-text-fill: #0d5288; }
+.tag-chip:hover { -fx-background-color: #dbe7f6; }
+.tag-chip:focused { -fx-border-color: #125c93; }
+.filter-combo { }
+
+/* --- Campos personalizados (base em style.css: só espaçamento) --- */
+.custom-field-row { }
+.custom-fields-card { }
+.custom-fields-title { -fx-text-fill: #0f1828; }
+
+/* --- Códigos 2FA --- */
+.totp-code { -fx-text-fill: #0f1828; }
+.totp-left { -fx-text-fill: #4a5568; }
+.totp-left-ending { -fx-text-fill: #b5480f; }
+.totp-bar > .bar { -fx-background-color: #125c93; }
+.totp-bar > .track { -fx-background-color: #dfe4ec; }
+.totp-preview { -fx-text-fill: #10682f; }
+.totp-preview-error { -fx-text-fill: #b5480f; }
+
+/* --- Notas seguras --- */
+.monogram-note { -fx-background-color: #5b6b86; }
+.type-toggle { -fx-background-color: #ffffff; -fx-text-fill: #3a4657; -fx-border-color: #c9d2de; }
+.type-toggle:selected { -fx-background-color: #125c93; -fx-text-fill: #ffffff; -fx-border-color: #125c93; }
+.type-toggle:focused { -fx-border-color: #125c93; }
+.note-card { }

@@ -627,7 +627,7 @@ public class PasswordStorage {
     public static BackupCheck inspectBackup(Path backupFile, char[] password)
             throws IOException, VaultCrypto.WrongPasswordException, VaultFileException {
         byte[] backupBytes = Files.readAllBytes(backupFile);
-        return new BackupCheck(backupBytes, readAllEntries(backupBytes, password).size());
+        return new BackupCheck(backupBytes, active(readAllEntries(backupBytes, password)).size());
     }
 
     /** Atalho: inspectBackup() + restoreFromBackup(BackupCheck, ...). */
@@ -931,7 +931,7 @@ public class PasswordStorage {
         /** As credenciais já recuperadas — só para mostrar "recuperamos N credenciais" na tela. */
         public List<PasswordEntry> peekEntries() {
             try {
-                return parseEntries(VaultCrypto.decrypt(payload, dek));
+                return active(parseEntries(VaultCrypto.decrypt(payload, dek)));
             } catch (VaultCrypto.WrongPasswordException e) {
                 // Não deveria acontecer: a dek já foi validada em unlockWithRecoveryPhrase.
                 throw new IllegalStateException(e.getMessage(), e);
@@ -965,15 +965,32 @@ public class PasswordStorage {
     // Leitura e gravação das credenciais
     // ------------------------------------------------------------------
 
-    /** Lê o cofre (já em memória, descriptografado sob demanda) e devolve a lista de credenciais. */
+    /**
+     * Lê o cofre (já em memória, descriptografado sob demanda) e devolve as
+     * credenciais ATIVAS — as da lixeira ficam de fora (ver loadTrash).
+     */
     public List<PasswordEntry> loadAll() {
-        try {
-            return parseEntries(VaultCrypto.decrypt(encryptedPayload, dek));
-        } catch (VaultCrypto.WrongPasswordException e) {
-            // Não deveria acontecer: a dek já foi validada na abertura do cofre.
-            // Se chegar aqui, o conteúdo em memória foi corrompido de alguma forma.
-            throw new IllegalStateException(e.getMessage(), e);
-        }
+        return active(parseEntries(currentContent()));
+    }
+
+    /**
+     * As credenciais na lixeira, a excluída mais recentemente primeiro. As que
+     * já passaram dos 30 dias não aparecem (e saem do arquivo no próximo
+     * salvamento — abrir o cofre não grava nada).
+     */
+    public List<PasswordEntry> loadTrash() {
+        long now = clock.getAsLong();
+        return parseEntries(currentContent()).stream()
+                .filter(e -> e.isTrashed() && !e.trashExpired(now))
+                .sorted(java.util.Comparator.comparingLong(PasswordEntry::getDeletedAt).reversed())
+                .toList();
+    }
+
+    /** Relógio da lixeira (prazo de 30 dias); os testes trocam. */
+    static java.util.function.LongSupplier clock = System::currentTimeMillis;
+
+    private static List<PasswordEntry> active(List<PasswordEntry> all) {
+        return all.stream().filter(e -> !e.isTrashed()).toList();
     }
 
     /**
@@ -1214,6 +1231,27 @@ public class PasswordStorage {
      * anterior. Quem chama decide o que fazer com a lista que tentou gravar.
      */
     public synchronized void saveAll(List<PasswordEntry> entries) throws IOException {
+        // A lixeira atual segue junto (menos o que voltou para a lista ativa).
+        java.util.Set<String> activeIds = new java.util.HashSet<>();
+        entries.forEach(e -> activeIds.add(e.getId()));
+        saveAll(entries, loadTrash().stream().filter(t -> !activeIds.contains(t.getId())).toList());
+    }
+
+    /**
+     * Grava as credenciais ativas E a lixeira. Itens da lixeira que já
+     * passaram dos 30 dias são descartados aqui (nunca na abertura).
+     */
+    public synchronized void saveAll(List<PasswordEntry> entries, List<PasswordEntry> trash) throws IOException {
+        long now = clock.getAsLong();
+        List<PasswordEntry> all = new ArrayList<>(entries);
+        for (PasswordEntry t : trash) {
+            if (!t.isTrashed()) {
+                throw new IllegalArgumentException("item da lixeira sem data de exclusão");
+            }
+            if (!t.trashExpired(now)) {
+                all.add(t);
+            }
+        }
         // Os metadados (ex.: resumo da verificação) seguem junto: salvar uma
         // credencial não pode apagar o resultado da última verificação.
         // Sempre grava em v3. O app sempre dá identificador às credenciais que
@@ -1221,7 +1259,7 @@ public class PasswordStorage {
         // um determinístico pelo conteúdo — o mesmo a cada salvamento.
         java.util.Map<String, Integer> seen = new java.util.HashMap<>();
         List<String> lines = new ArrayList<>();
-        for (PasswordEntry e : entries) {
+        for (PasswordEntry e : all) {
             String legacy = e.toLine();
             lines.add(e.withStableIdFrom(legacy, seen.merge(legacy, 1, Integer::sum)).toJsonLine());
         }

@@ -297,6 +297,29 @@ public class UserPreferences {
         write(CLIPBOARD_CLEAR_KEY, Integer.toString(ClipboardGuard.sanitizeDelay(seconds)));
     }
 
+    // Códigos 2FA (TOTP) no cofre: ligado por padrão (nada é guardado até a
+    // pessoa adicionar um código). Desligado, os códigos já salvos continuam
+    // cifrados no cofre, só não aparecem nem podem ser adicionados.
+    // "totp.warned": o aviso de "senha e 2FA no mesmo lugar" já foi mostrado.
+    private static final String TOTP_ENABLED_KEY = "totp.enabled";
+    private static final String TOTP_WARNED_KEY = "totp.warned";
+
+    public static boolean loadTotpEnabled() {
+        return !"false".equals(read().getProperty(TOTP_ENABLED_KEY));
+    }
+
+    public static void saveTotpEnabled(boolean enabled) {
+        write(TOTP_ENABLED_KEY, Boolean.toString(enabled));
+    }
+
+    public static boolean loadTotpWarned() {
+        return "true".equals(read().getProperty(TOTP_WARNED_KEY));
+    }
+
+    public static void saveTotpWarned() {
+        write(TOTP_WARNED_KEY, "true");
+    }
+
     // Mostrar ou não a conta (e-mail/usuário) embaixo do nome, na lista de
     // credenciais. Padrão: mostrar (o comportamento de sempre). Quem prefere a
     // lista mais limpa — ou não quer o e-mail à vista de quem olhar a tela —

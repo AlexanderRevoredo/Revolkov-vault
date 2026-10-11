@@ -36,7 +36,7 @@ public final class SecurityReport {
     public static List<List<PasswordEntry>> reused(List<PasswordEntry> entries) {
         Map<String, List<PasswordEntry>> byPassword = new LinkedHashMap<>();
         for (PasswordEntry e : entries) {
-            if (!e.getPassword().isEmpty()) {
+            if (!e.isNote() && !e.getPassword().isEmpty()) { // nota segura não tem senha
                 byPassword.computeIfAbsent(e.getPassword(), k -> new ArrayList<>()).add(e);
             }
         }
@@ -55,6 +55,7 @@ public final class SecurityReport {
     /** Credenciais com senha fraca ou muito fraca (inclui vazia), em ordem alfabética. */
     public static List<PasswordEntry> weak(List<PasswordEntry> entries, PasswordStrengthEvaluator evaluator) {
         return entries.stream()
+                .filter(e -> !e.isNote())
                 .filter(e -> evaluator.evaluate(e.getPassword()).level().compareTo(WEAK_UP_TO) <= 0)
                 .sorted(BY_NAME)
                 .toList();

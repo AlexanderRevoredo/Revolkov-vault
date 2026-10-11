@@ -42,17 +42,23 @@ import javafx.scene.text.FontWeight;
 import javafx.stage.FileChooser;
 import javafx.stage.Stage;
 import javafx.util.Duration;
+import com.revolkov.vault.model.CustomField;
 import com.revolkov.vault.model.PasswordEntry;
+import com.revolkov.vault.model.PasswordHistoryItem;
 import com.revolkov.vault.service.AppLog;
 import com.revolkov.vault.service.AutoBackup;
 import com.revolkov.vault.service.BackupFailure;
 import com.revolkov.vault.service.BackupPolicy;
 import com.revolkov.vault.service.BackupRecord;
 import com.revolkov.vault.service.Monogram;
+import com.revolkov.vault.service.SecureDelete;
+import com.revolkov.vault.service.Totp;
 import com.revolkov.vault.service.SecurityReport;
 import com.revolkov.vault.service.SiteUrl;
 import com.revolkov.vault.ui.AppIcons;
+import com.revolkov.vault.ui.UnlockPane;
 import com.revolkov.vault.service.ClipboardGuard;
+import com.revolkov.vault.service.CsvExporter;
 import com.revolkov.vault.service.CsvParser;
 import com.revolkov.vault.service.LeakCheckSession;
 import com.revolkov.vault.service.LeakCheckSummary;
@@ -148,6 +154,11 @@ public class MainApp extends Application {
     // igualdade de conteúdo — assim, duas senhas iguais mas de linhas diferentes
     // não seriam confundidas.
     private final Set<PasswordEntry> revealedEntries = Collections.newSetFromMap(new IdentityHashMap<>());
+    // Histórico de senhas no painel de detalhes: de qual credencial está
+    // aberto e de qual foi revelado (com a senha mestre). Outra credencial
+    // selecionada = fechado e mascarado de novo (ver historyCard).
+    private PasswordEntry historyOpenFor;
+    private PasswordEntry historyRevealedFor;
 
     // Resultado da verificação de vazamentos por credencial, só nesta sessão:
     // ausente = não verificada; 0 = limpa; >0 = quantas vezes apareceu.
@@ -200,6 +211,27 @@ public class MainApp extends Application {
     private Button togglePasswordBtn;   // botão do "olho" que alterna entre os dois campos acima
     private TextField urlField;         // formato v2: URL do site (opcional)
     private TextArea notesField;        // formato v2: notas livres (opcional, multi-linha)
+    private TextField tagsField;        // etiquetas, separadas por vírgula
+    // Campos personalizados no formulário: uma linha por campo (ver addFieldRow).
+    private VBox customFieldsBox;
+    private final List<FieldRow> fieldRows = new ArrayList<>();
+    // Painel de detalhes: de qual credencial os campos OCULTOS estão revelados.
+    private PasswordEntry fieldsRevealedFor;
+    // Formulário no modo NOTA SEGURA (só título, texto, etiquetas, campos).
+    private boolean formIsNote;
+    // 2FA no formulário: o link otpauth:// que será salvo ("" = sem código).
+    private String formTotp = "";
+    private Label formTotpStatus;
+    private Button formTotpAdd;
+    private Button formTotpRemove;
+    // Atualiza o código 2FA e a contagem regressiva no painel de detalhes.
+    private javafx.animation.Timeline totpTicker;
+    private CheckBox favoriteCheck;
+    // Filtro da lista em "Meu cofre": null = todas; FILTER_FAVORITES; ou o nome de uma etiqueta.
+    private String vaultFilter;
+    private ComboBox<String> filterCombo;
+    private static final String FILTER_FAVORITES = "\u0000favorites";
+    private static final String FILTER_NOTES = "\u0000notes";
     private ProgressBar strengthBar;
     private Label strengthLabel;
     private boolean passwordVisible;
@@ -694,7 +726,8 @@ public class MainApp extends Application {
         VBox mainNav = new VBox(4,
                 navButton("vault", "🗄", tr("nav.vault")),
                 navButton("security", "🛡", tr("nav.security")),
-                navButton("backup", "💾", tr("nav.backup")));
+                navButton("backup", "💾", tr("nav.backup")),
+                navButton("trash", "🗑", tr("nav.trash")));
 
         Region spacer = new Region();
         VBox.setVgrow(spacer, Priority.ALWAYS);
@@ -743,22 +776,277 @@ public class MainApp extends Application {
         switch (id) {
             case "vault" -> {
                 pageTitle.setText(tr("nav.vault"));
-                pageSubtitle.setText(vaultCountText(entries.size()));
+                pageSubtitle.setText(vaultCountText());
                 primaryAction.setText(tr("vault.new"));
                 primaryAction.setOnAction(e -> startNewCredential());
                 pageHost.setCenter(buildVaultView());
             }
             case "security" -> pageOf(tr("nav.security"), "", buildSecurityPage());
             case "backup" -> pageOf(tr("nav.backup"), tr("backup.page.subtitle"), buildBackupPage());
+            case "trash" -> pageOf(tr("nav.trash"), tr("trash.page.subtitle"), buildTrashPage());
             case "settings" -> pageOf(tr("nav.settings"), "", buildSettingsPage());
             case "help" -> pageOf(tr("nav.help"), "", buildHelpPage());
             default -> { }
         }
     }
 
+    // ------------------------------------------------------------------
+    // Página "Lixeira": credenciais excluídas nos últimos 30 dias.
+    // ------------------------------------------------------------------
+
+    private Region buildTrashPage() {
+        VBox box = pageBody();
+        box.getStyleClass().add("trash-page");
+        List<PasswordEntry> trash = storage == null ? List.of() : storage.loadTrash();
+        if (trash.isEmpty()) {
+            Label empty = new Label(tr("trash.empty"));
+            empty.setWrapText(true);
+            empty.getStyleClass().add("field-help");
+            VBox card = new VBox(empty);
+            card.getStyleClass().add("detail-card");
+            box.getChildren().add(card);
+            return box;
+        }
+        Label count = new Label(tr(trash.size() == 1 ? "trash.count.one" : "trash.count.other", trash.size()));
+        count.getStyleClass().add("backup-card-title-secondary");
+        HBox.setHgrow(count, Priority.ALWAYS);
+        count.setMaxWidth(Double.MAX_VALUE);
+        Button emptyAll = new Button(tr("trash.empty.all"));
+        emptyAll.getStyleClass().add("button-secondary");
+        emptyAll.setMinWidth(Region.USE_PREF_SIZE);
+        emptyAll.setOnAction(a -> emptyTrash());
+        HBox head = new HBox(12, count, emptyAll);
+        head.setAlignment(Pos.CENTER_LEFT);
+
+        VBox list = new VBox();
+        list.getStyleClass().add("detail-card");
+        long now = System.currentTimeMillis();
+        for (PasswordEntry t : trash) {
+            if (!list.getChildren().isEmpty()) {
+                list.getChildren().add(new Separator());
+            }
+            list.getChildren().add(trashRow(t, now));
+        }
+        box.getChildren().addAll(head, list);
+        return box;
+    }
+
+    private Region trashRow(PasswordEntry t, long now) {
+        Region mono = avatarNode(t, "monogram");
+        Label name = new Label(t.getService());
+        name.getStyleClass().add("cell-name");
+        name.setMinWidth(0);
+        tooltipWhenTruncated(name);
+        long msLeft = t.getDeletedAt() + PasswordEntry.TRASH_RETENTION_MS - now;
+        long daysLeft = Math.max(1, (msLeft + 86_399_999L) / 86_400_000L);
+        Label when = new Label(tr("trash.row.when", formatDateTime(t.getDeletedAt()),
+                tr(daysLeft == 1 ? "trash.days.one" : "trash.days.other", daysLeft)));
+        when.getStyleClass().add("detail-dates");
+        when.setWrapText(true);
+        VBox texts = new VBox(1, name);
+        if (!t.getAccount().isBlank()) {
+            Label acc = new Label(t.getAccount());
+            acc.getStyleClass().add("cell-account");
+            acc.setMinWidth(0);
+            tooltipWhenTruncated(acc);
+            texts.getChildren().add(acc);
+        }
+        texts.getChildren().add(when);
+        texts.setMinWidth(0);
+        HBox.setHgrow(texts, Priority.ALWAYS);
+        Button restore = new Button(tr("trash.restore"));
+        restore.getStyleClass().add("button-secondary");
+        restore.setMinWidth(Region.USE_PREF_SIZE);
+        restore.setOnAction(a -> restoreFromTrash(t));
+        Button purge = new Button(tr("trash.purge"));
+        purge.getStyleClass().add("button-ghost");
+        purge.setMinWidth(Region.USE_PREF_SIZE);
+        purge.setOnAction(a -> purgeFromTrash(t));
+        HBox row = new HBox(10, mono, texts, restore, purge);
+        row.setAlignment(Pos.CENTER_LEFT);
+        row.getStyleClass().add("trash-row");
+        return row;
+    }
+
+    private boolean refreshingFilter;
+    private boolean filterListenerInstalled;
+
+    /** Opções do filtro: Todas, Favoritas e cada etiqueta usada (em ordem alfabética). */
+    private void refreshFilterChoices() {
+        if (filterCombo == null) {
+            return;
+        }
+        java.util.TreeMap<String, String> tags = new java.util.TreeMap<>();
+        for (PasswordEntry e : entries) {
+            for (String t : e.getTags()) {
+                tags.putIfAbsent(t.toLowerCase(Locale.ROOT), t);
+            }
+        }
+        // A etiqueta escolhida sumiu (última credencial com ela foi editada/excluída): volta para "Todas".
+        if (vaultFilter != null && !FILTER_FAVORITES.equals(vaultFilter) && !FILTER_NOTES.equals(vaultFilter)
+                && !tags.containsKey(vaultFilter.toLowerCase(Locale.ROOT))) {
+            vaultFilter = null;
+        }
+        refreshingFilter = true;
+        try {
+            List<String> items = new ArrayList<>();
+            items.add(tr("filter.all"));
+            items.add(tr("filter.favorites"));
+            items.add(tr("filter.notes"));
+            items.addAll(tags.values());
+            filterCombo.getItems().setAll(items);
+            String selected = vaultFilter == null ? items.get(0)
+                    : FILTER_FAVORITES.equals(vaultFilter) ? items.get(1)
+                    : FILTER_NOTES.equals(vaultFilter) ? items.get(2)
+                    : tags.get(vaultFilter.toLowerCase(Locale.ROOT));
+            filterCombo.setValue(selected);
+        } finally {
+            refreshingFilter = false;
+        }
+        applyVaultFilter();
+    }
+
+    /** Clicar numa etiqueta no painel de detalhes: filtra a lista por ela. */
+    private void setVaultFilter(String tag) {
+        vaultFilter = tag;
+        refreshFilterChoices();
+        setStatus(tr("tags.filtered", tag), false);
+    }
+
+    /** Busca (nome, conta, site, etiquetas) E filtro (favoritas/etiqueta), juntos. */
+    private void applyVaultFilter() {
+        if (filteredEntries == null) {
+            return;
+        }
+        String t = searchField == null ? null : searchField.getText();
+        String q = t == null ? "" : t.trim().toLowerCase(Locale.ROOT);
+        String filter = vaultFilter;
+        filteredEntries.setPredicate(en -> {
+            if (FILTER_FAVORITES.equals(filter) && !en.isFavorite()) {
+                return false;
+            }
+            if (FILTER_NOTES.equals(filter) && !en.isNote()) {
+                return false;
+            }
+            if (filter != null && !FILTER_FAVORITES.equals(filter) && !FILTER_NOTES.equals(filter) && !en.hasTag(filter)) {
+                return false;
+            }
+            return q.isEmpty()
+                    || en.getService().toLowerCase(Locale.ROOT).contains(q)
+                    || en.getAccount().toLowerCase(Locale.ROOT).contains(q)
+                    || en.getUrl().toLowerCase(Locale.ROOT).contains(q)
+                    || en.getTags().stream().anyMatch(tag -> tag.toLowerCase(Locale.ROOT).contains(q))
+                    // Campos: o nome sempre; o valor só dos visíveis (oculto não aparece na busca).
+                    || en.getFields().stream().anyMatch(f -> f.name().toLowerCase(Locale.ROOT).contains(q)
+                            || (!f.hidden() && f.value().toLowerCase(Locale.ROOT).contains(q)));
+        });
+        if (credentialList != null) {
+            credentialList.setPlaceholder(emptyListPlaceholder(filter != null || !q.isEmpty()));
+        }
+    }
+
+    private Label emptyListPlaceholder(boolean filtered) {
+        Label ph = new Label(filtered ? tr("filter.no.match") : tr("empty.hint"));
+        ph.getStyleClass().add("empty-hint");
+        ph.setWrapText(true);
+        return ph;
+    }
+
+    /** Estrela do painel de detalhes: marca/desmarca como favorita e grava. */
+    private void toggleFavorite(PasswordEntry e) {
+        int idx = -1;
+        for (int i = 0; i < entries.size(); i++) {
+            if (entries.get(i) == e) {
+                idx = i;
+            }
+        }
+        if (idx < 0) {
+            return;
+        }
+        PasswordEntry changed = e.withFavorite(!e.isFavorite());
+        List<PasswordEntry> updated = new ArrayList<>(entries);
+        updated.set(idx, changed);
+        if (!persist(updated)) {
+            return;
+        }
+        if (revealedEntries.remove(e)) {
+            revealedEntries.add(changed);
+        }
+        entries.set(idx, changed);
+        UserPreferences.markBackupPendingIfNeeded();
+        if (credentialList != null) {
+            credentialList.getSelectionModel().select(changed);
+            // Desmarcar com o filtro "Favoritas": a credencial sai da lista, mas o painel continua nela.
+            renderDetail(changed);
+            refreshVaultLayout();
+        }
+        setStatus(tr(changed.isFavorite() ? "favorite.added" : "favorite.removed", changed.getService()), true);
+    }
+
+    private void restoreFromTrash(PasswordEntry t) {
+        List<PasswordEntry> trash = new ArrayList<>(storage.loadTrash());
+        trash.removeIf(x -> x.getId().equals(t.getId()));
+        PasswordEntry back = t.restored();
+        List<PasswordEntry> updated = new ArrayList<>(entries);
+        updated.add(back);
+        if (!persist(updated, trash)) {
+            return;
+        }
+        entries.add(back);
+        UserPreferences.markBackupPendingIfNeeded();
+        showNav("trash");
+        setStatus(tr("trash.restored", t.getService()), true);
+    }
+
+    private void purgeFromTrash(PasswordEntry t) {
+        if (!confirmPermanent(tr("trash.purge.header", t.getService()))) {
+            return;
+        }
+        List<PasswordEntry> trash = new ArrayList<>(storage.loadTrash());
+        trash.removeIf(x -> x.getId().equals(t.getId()));
+        if (!persist(new ArrayList<>(entries), trash)) {
+            return;
+        }
+        showNav("trash");
+        setStatus(tr("trash.purged"), true);
+    }
+
+    private void emptyTrash() {
+        int n = storage.loadTrash().size();
+        if (n == 0 || !confirmPermanent(tr(n == 1 ? "trash.empty.header.one" : "trash.empty.header.other", n))) {
+            return;
+        }
+        if (!persist(new ArrayList<>(entries), List.of())) {
+            return;
+        }
+        showNav("trash");
+        setStatus(tr("trash.emptied"), true);
+    }
+
+    /** Exclusão definitiva: o texto diz o que some e o que continua nos backups. */
+    private boolean confirmPermanent(String header) {
+        Alert alert = new Alert(Alert.AlertType.WARNING);
+        alert.setTitle(tr("trash.purge.title"));
+        alert.setHeaderText(header);
+        setWrappingContent(alert, tr("trash.purge.content"));
+        applyTheme(alert.getDialogPane());
+        loadDialogIcon(alert);
+        ButtonType deleteType = new ButtonType(tr("trash.purge.confirm"), ButtonBar.ButtonData.OK_DONE);
+        ButtonType cancelType = new ButtonType(tr("button.cancel"), ButtonBar.ButtonData.CANCEL_CLOSE);
+        alert.getButtonTypes().setAll(cancelType, deleteType);
+        // O padrão (Enter) é Cancelar: excluir de vez precisa de um clique de propósito.
+        ((Button) alert.getDialogPane().lookupButton(deleteType)).setDefaultButton(false);
+        ((Button) alert.getDialogPane().lookupButton(cancelType)).setDefaultButton(true);
+        return alert.showAndWait().orElse(cancelType) == deleteType;
+    }
+
     /** "1 credencial" / "N credenciais" — plural simples. */
-    private String vaultCountText(int n) {
-        return tr(n == 1 ? "vault.count.one" : "vault.count.other", n);
+    private String vaultCountText() {
+        long notes = entries.stream().filter(PasswordEntry::isNote).count();
+        int logins = (int) (entries.size() - notes);
+        String text = tr(logins == 1 ? "vault.count.one" : "vault.count.other", logins);
+        return notes == 0 ? text
+                : text + " · " + tr(notes == 1 ? "note.count.one" : "note.count.other", notes);
     }
 
     private void pageOf(String title, String subtitle, Region body) {
@@ -789,13 +1077,7 @@ public class MainApp extends Application {
         searchField = new TextField();
         searchField.setPromptText(tr("vault.search"));
         searchField.getStyleClass().add("search-field");
-        searchField.textProperty().addListener((o, a, t) -> {
-            String q = t == null ? "" : t.trim().toLowerCase();
-            filteredEntries.setPredicate(en -> q.isEmpty()
-                    || en.getService().toLowerCase().contains(q)
-                    || en.getAccount().toLowerCase().contains(q)
-                    || en.getUrl().toLowerCase().contains(q));
-        });
+        searchField.textProperty().addListener((o, a, t) -> applyVaultFilter());
         HBox.setHgrow(searchField, Priority.ALWAYS);
 
         sortCombo = new ComboBox<>();
@@ -822,6 +1104,13 @@ public class MainApp extends Application {
         credentialList.getSelectionModel().selectedItemProperty().addListener((o, old, sel) -> {
             if (switchGuardActive) {
                 return;
+            }
+            if (sel != historyOpenFor) {
+                historyOpenFor = null; // outra credencial: histórico fechado e mascarado
+                historyRevealedFor = null;
+            }
+            if (sel != fieldsRevealedFor) {
+                fieldsRevealedFor = null; // campos ocultos voltam a ficar mascarados
             }
             // Clicar em outra credencial com um formulário aberto: se nada mudou,
             // troca direto; se mudou, pergunta salvar / descartar / cancelar.
@@ -852,7 +1141,26 @@ public class MainApp extends Application {
             }
         });
 
-        vaultListCol = new VBox(10, new HBox(8, searchField, sortCombo), credentialList);
+        filterCombo = new ComboBox<>();
+        filterCombo.getStyleClass().add("filter-combo");
+        filterCombo.setMaxWidth(Double.MAX_VALUE);
+        filterCombo.setAccessibleText(tr("filter.label"));
+        filterCombo.valueProperty().addListener((o, a, v) -> {
+            if (v == null || refreshingFilter) {
+                return;
+            }
+            int i = filterCombo.getItems().indexOf(v);
+            vaultFilter = i <= 0 ? null : i == 1 ? FILTER_FAVORITES : i == 2 ? FILTER_NOTES : v;
+            applyVaultFilter();
+        });
+        if (!filterListenerInstalled) { // a página é reconstruída a cada visita; o ouvinte, só uma vez
+            entries.addListener((javafx.collections.ListChangeListener<PasswordEntry>) c -> refreshFilterChoices());
+            filterListenerInstalled = true;
+        }
+        refreshFilterChoices();
+        applyVaultFilter();
+
+        vaultListCol = new VBox(10, new HBox(8, searchField, sortCombo), filterCombo, credentialList);
         VBox.setVgrow(credentialList, Priority.ALWAYS);
         vaultListCol.getStyleClass().add("list-column");
         vaultListCol.setPrefWidth(340);
@@ -916,8 +1224,20 @@ public class MainApp extends Application {
                 Label name = new Label(e.getService());
                 name.getStyleClass().add("cell-name");
                 tooltipWhenTruncated(name);
-                VBox texts = new VBox(1, name);
-                if (showAccountInList) {
+                Node nameRow = name;
+                if (e.isFavorite()) {
+                    name.setMinWidth(0);
+                    HBox nr = new HBox(5, name, AppIcons.icon(AppIcons.STAR, 12, "app-icon-star-on"));
+                    nr.setAlignment(Pos.CENTER_LEFT);
+                    nr.setMinWidth(0);
+                    nameRow = nr;
+                }
+                VBox texts = new VBox(1, nameRow);
+                if (e.isNote()) {
+                    Label kindLine = new Label(tr("note.kind"));
+                    kindLine.getStyleClass().add("cell-account");
+                    texts.getChildren().add(kindLine);
+                } else if (showAccountInList) {
                     Label acc = new Label(e.getAccount());
                     acc.getStyleClass().add("cell-account");
                     tooltipWhenTruncated(acc);
@@ -935,8 +1255,9 @@ public class MainApp extends Application {
                 // lateral de 3px da seleção): o nome é cortado dentro disso.
                 row.prefWidthProperty().bind(widthProperty().subtract(24));
                 row.maxWidthProperty().bind(widthProperty().subtract(24));
-                setAccessibleText(showAccountInList && !e.getAccount().isBlank()
-                        ? e.getService() + ", " + e.getAccount() : e.getService());
+                String spoken = showAccountInList && !e.getAccount().isBlank()
+                        ? e.getService() + ", " + e.getAccount() : e.getService();
+                setAccessibleText(e.isFavorite() ? spoken + ", " + tr("favorite.spoken") : spoken);
                 setGraphic(row);
                 setText(null);
             }
@@ -947,6 +1268,7 @@ public class MainApp extends Application {
         if (detailArea == null) {
             return;
         }
+        stopTotpTicker(); // o código da credencial anterior para de atualizar
         Region content;
         if (formOpen) {
             content = buildCredentialForm();
@@ -982,7 +1304,7 @@ public class MainApp extends Application {
         Label title = new Label(e.getService());
         title.getStyleClass().add("detail-title");
         tooltipWhenTruncated(title);
-        Label kind = new Label(tr("detail.kind"));
+        Label kind = new Label(tr(e.isNote() ? "note.kind" : "detail.kind"));
         kind.getStyleClass().add("detail-kind");
         VBox titles = new VBox(2, title, kind);
         titles.setMinWidth(0);
@@ -1004,8 +1326,28 @@ public class MainApp extends Application {
         MenuItem miDel = new MenuItem(tr("delete.short"));
         miDel.setOnAction(a -> onDelete());
         more.getItems().addAll(miDup, miDel);
-        HBox head = new HBox(12, mono, titles, editBtn, more);
+        Button star = iconButton(AppIcons.STAR, tr(e.isFavorite() ? "favorite.remove" : "favorite.add"),
+                () -> toggleFavorite(e));
+        if (e.isFavorite()) {
+            star.setGraphic(AppIcons.icon(AppIcons.STAR, 18, "app-icon-star-on"));
+        }
+        star.setAccessibleRole(javafx.scene.AccessibleRole.TOGGLE_BUTTON);
+        HBox head = new HBox(12, mono, titles, star, editBtn, more);
         head.setAlignment(Pos.CENTER_LEFT);
+        if (!e.getTags().isEmpty()) {
+            javafx.scene.layout.FlowPane chips = new javafx.scene.layout.FlowPane(6, 6);
+            for (String t : e.getTags()) {
+                Button chip = new Button(t);
+                chip.getStyleClass().add("tag-chip");
+                chip.setTooltip(new Tooltip(tr("tags.filter.by", t)));
+                chip.setOnAction(a -> setVaultFilter(t));
+                chips.getChildren().add(chip);
+            }
+            titles.getChildren().add(chips);
+        }
+        if (e.isNote()) {
+            return noteDetail(e, head);
+        }
 
         boolean revealed = revealedEntries.contains(e);
         Label pwVal = new Label(revealed ? e.getPassword() : MASKED_PASSWORD);
@@ -1043,9 +1385,15 @@ public class MainApp extends Application {
                 detailRowNode(tr("password"), pwVal, eye, copyPw),
                 new Separator(),
                 detailRowNode(tr("url"), siteValue, openSite));
+        if (e.hasTotp() && UserPreferences.loadTotpEnabled()) {
+            card.getChildren().addAll(new Separator(), totpRow(e));
+        }
         card.getStyleClass().add("detail-card");
 
         VBox body = new VBox(16, head, card);
+        if (!e.getFields().isEmpty()) {
+            body.getChildren().add(customFieldsCard(e));
+        }
         if (!e.getNotes().isBlank()) {
             Label nt = new Label(tr("notes"));
             nt.getStyleClass().add("detail-field-label");
@@ -1055,6 +1403,9 @@ public class MainApp extends Application {
             VBox notesCard = new VBox(6, nt, nv);
             notesCard.getStyleClass().add("detail-card");
             body.getChildren().add(notesCard);
+        }
+        if (!e.getHistory().isEmpty()) {
+            body.getChildren().add(historyCard(e));
         }
         body.getChildren().add(leakBanner(e));
         body.getChildren().add(datesLine(e));
@@ -1132,6 +1483,487 @@ public class MainApp extends Application {
         banner.setAccessibleText(String.join(" ", texts.getChildren().stream()
                 .map(n -> ((Label) n).getText()).toList()));
         return banner;
+    }
+
+    /**
+     * "Senhas anteriores (N)": recolhido por padrão. Aberto, lista as senhas
+     * que esta credencial já teve, mascaradas, com a data em que foram
+     * trocadas. Mostrar e copiar pedem a senha mestre, como a senha atual.
+     */
+    private Region historyCard(PasswordEntry e) {
+        boolean open = historyOpenFor == e;
+        boolean revealed = open && historyRevealedFor == e;
+        Button toggle = new Button(tr("detail.history.title", e.getHistory().size()));
+        toggle.getStyleClass().add("disclosure");
+        toggle.setGraphic(disclosureArrow(open));
+        toggle.setAccessibleRole(javafx.scene.AccessibleRole.TOGGLE_BUTTON);
+        toggle.setOnAction(a -> {
+            historyOpenFor = open ? null : e;
+            historyRevealedFor = null; // fechar sempre volta a mascarar
+            renderDetail(e);
+        });
+        VBox card = new VBox(4, toggle);
+        card.getStyleClass().addAll("detail-card", "history-card");
+        if (!open) {
+            return card;
+        }
+        Label help = new Label(tr("detail.history.help"));
+        help.setWrapText(true);
+        help.getStyleClass().add("field-help");
+        card.getChildren().add(help);
+        List<PasswordHistoryItem> items = e.getHistory();
+        for (int i = 0; i < items.size(); i++) {
+            PasswordHistoryItem h = items.get(i);
+            Label value = new Label(revealed ? h.password() : MASKED_PASSWORD);
+            value.getStyleClass().add(revealed ? "detail-value-mono" : "detail-value");
+            value.setMinWidth(0);
+            if (revealed) {
+                tooltipWhenTruncated(value);
+            }
+            Label when = new Label(h.replacedAt() > 0
+                    ? tr("detail.history.replaced", formatDateTime(h.replacedAt()))
+                    : tr("detail.history.replaced.unknown"));
+            when.getStyleClass().add("detail-dates");
+            VBox texts = new VBox(1, value, when);
+            texts.setMinWidth(0);
+            HBox.setHgrow(texts, Priority.ALWAYS);
+            Button copy = iconButton(AppIcons.COPY, tr("detail.history.copy"), () -> {
+                if (askMasterPassword()) {
+                    copyToClipboard(h.password());
+                }
+            });
+            HBox row = new HBox(10, texts, copy);
+            row.setAlignment(Pos.CENTER_LEFT);
+            row.getStyleClass().add("history-row");
+            card.getChildren().addAll(new Separator(), row);
+        }
+        Button reveal = new Button(tr(revealed ? "detail.history.hide" : "detail.history.reveal"));
+        reveal.getStyleClass().add("button-secondary");
+        reveal.setOnAction(a -> {
+            if (revealed) {
+                historyRevealedFor = null;
+            } else if (askMasterPassword()) {
+                historyRevealedFor = e;
+            } else {
+                return;
+            }
+            renderDetail(e);
+        });
+        Button clear = new Button(tr("detail.history.clear"));
+        clear.getStyleClass().add("button-secondary");
+        clear.setOnAction(a -> clearHistory(e));
+        HBox actions = new HBox(8, reveal, clear);
+        actions.getStyleClass().add("history-actions");
+        card.getChildren().add(actions);
+        return card;
+    }
+
+    /**
+     * Cartão "Campos personalizados" do painel de detalhes. Ocultos aparecem
+     * mascarados; o olho (senha mestre) revela todos os ocultos desta
+     * credencial de uma vez. Copiar um oculto pede a senha mestre e limpa a
+     * área de transferência depois, como a senha; um visível copia direto.
+     */
+    private Region customFieldsCard(PasswordEntry e) {
+        boolean revealed = fieldsRevealedFor == e;
+        Label title = new Label(tr("fields.title"));
+        title.getStyleClass().add("custom-fields-title");
+        VBox card = new VBox(title);
+        card.getStyleClass().addAll("detail-card", "custom-fields-card");
+        for (CustomField f : e.getFields()) {
+            boolean masked = f.hidden() && !revealed;
+            Label value = new Label(masked ? MASKED_PASSWORD : f.value());
+            value.getStyleClass().add(f.hidden() && revealed ? "detail-value-mono" : "detail-value");
+            value.setMinWidth(0);
+            if (!masked) {
+                tooltipWhenTruncated(value);
+            }
+            Button eye = f.hidden() ? iconButton(revealed ? AppIcons.EYE_OFF : AppIcons.EYE,
+                    tr(revealed ? "fields.hide" : "fields.reveal"), () -> {
+                        if (fieldsRevealedFor == e) {
+                            fieldsRevealedFor = null;
+                        } else if (askMasterPassword()) {
+                            fieldsRevealedFor = e;
+                        } else {
+                            return;
+                        }
+                        renderDetail(e);
+                    }) : null;
+            Button copy = iconButton(AppIcons.COPY, tr("fields.copy", f.name()), () -> {
+                if (!f.hidden()) {
+                    copyToClipboard(f.value(), tr("fields.copied", f.name()), false);
+                } else if (askMasterPassword()) {
+                    copyToClipboard(f.value());
+                }
+            });
+            copy.setDisable(f.value().isEmpty());
+            // Nome ACIMA do valor: nomes de campo costumam ser longos ("Pergunta
+            // de segurança") e não cabem na coluna fixa de rótulos do cartão principal.
+            Label nameLabel = new Label(f.name());
+            nameLabel.getStyleClass().add("detail-field-label");
+            nameLabel.setMinWidth(0);
+            tooltipWhenTruncated(nameLabel);
+            VBox texts = new VBox(2, nameLabel, value);
+            texts.setMinWidth(0);
+            HBox.setHgrow(texts, Priority.ALWAYS);
+            HBox row = new HBox(10, texts);
+            if (eye != null) {
+                row.getChildren().add(eye);
+            }
+            row.getChildren().add(copy);
+            row.setAlignment(Pos.CENTER_LEFT);
+            row.getStyleClass().addAll("detail-row", "custom-field-detail-row");
+            if (card.getChildren().size() > 1) {
+                card.getChildren().add(new Separator());
+            }
+            card.getChildren().add(row);
+        }
+        return card;
+    }
+
+    /**
+     * Painel de uma NOTA SEGURA: o texto (com copiar), os campos
+     * personalizados e as datas. Sem senha, site, 2FA nem verificação de
+     * vazamentos.
+     */
+    private Region noteDetail(PasswordEntry e, Region head) {
+        Label label = new Label(tr("note.text"));
+        label.getStyleClass().add("detail-field-label");
+        HBox.setHgrow(label, Priority.ALWAYS);
+        label.setMaxWidth(Double.MAX_VALUE);
+        Button copy = iconButton(AppIcons.COPY, tr("note.copy"),
+                () -> copyToClipboard(e.getNotes(), tr("note.copied"), true));
+        copy.setDisable(e.getNotes().isEmpty());
+        HBox top = new HBox(10, label, copy);
+        top.setAlignment(Pos.CENTER_LEFT);
+        Label text = new Label(e.getNotes().isEmpty() ? tr("note.empty") : e.getNotes());
+        text.setWrapText(true);
+        text.getStyleClass().add(e.getNotes().isEmpty() ? "detail-value-placeholder" : "detail-notes");
+        VBox card = new VBox(6, top, text);
+        card.getStyleClass().addAll("detail-card", "note-card");
+        VBox body = new VBox(16, head, card);
+        if (!e.getFields().isEmpty()) {
+            body.getChildren().add(customFieldsCard(e));
+        }
+        body.getChildren().add(datesLine(e));
+        body.getStyleClass().add("detail-body");
+        ScrollPane sp = new ScrollPane(body);
+        sp.setFitToWidth(true);
+        sp.getStyleClass().add("page-scroll");
+        return sp;
+    }
+
+    /**
+     * Linha "Código 2FA" do painel de detalhes: o código atual (em dois
+     * grupos, "123 456") e quantos segundos faltam para trocar, atualizados a
+     * cada segundo. Copiar não pede a senha mestre — o código vale só alguns
+     * segundos —, mas sai da área de transferência no prazo, como a senha.
+     */
+    private Region totpRow(PasswordEntry e) {
+        Totp.Config cfg;
+        try {
+            cfg = Totp.parse(e.getTotp());
+        } catch (Totp.InvalidTotpException ex) {
+            return detailRowNode(tr("totp.code"), detailValue(tr("totp.invalid.stored"), true));
+        }
+        Label code = new Label();
+        code.getStyleClass().add("totp-code");
+        Label left = new Label();
+        left.getStyleClass().add("totp-left");
+        ProgressBar bar = new ProgressBar(1);
+        bar.getStyleClass().add("totp-bar");
+        bar.setPrefWidth(46);
+        bar.setMaxHeight(6);
+        String[] current = new String[1];
+        Runnable update = () -> {
+            long now = System.currentTimeMillis();
+            current[0] = cfg.codeAt(now);
+            code.setText(Totp.grouped(current[0]));
+            int secs = cfg.secondsLeft(now);
+            left.setText(tr("totp.seconds", secs));
+            bar.setProgress(secs / (double) cfg.period());
+            left.getStyleClass().remove("totp-left-ending");
+            if (secs <= 5) {
+                left.getStyleClass().add("totp-left-ending");
+            }
+        };
+        update.run();
+        totpTicker = new javafx.animation.Timeline(new KeyFrame(Duration.seconds(1), ev -> update.run()));
+        totpTicker.setCycleCount(Animation.INDEFINITE);
+        totpTicker.play();
+        HBox value = new HBox(10, code, bar, left);
+        value.setAlignment(Pos.CENTER_LEFT);
+        value.setMinWidth(0);
+        Button copy = iconButton(AppIcons.COPY, tr("totp.copy"),
+                () -> copyToClipboard(cfg.codeAt(System.currentTimeMillis()), tr("totp.copied"), true));
+        return detailRowNode(tr("totp.code"), value, copy);
+    }
+
+    private void stopTotpTicker() {
+        if (totpTicker != null) {
+            totpTicker.stop();
+            totpTicker = null;
+        }
+    }
+
+    /** Texto do formulário sobre o 2FA desta credencial ("Nenhum" / "Configurado: Emissor"). */
+    private void refreshFormTotp() {
+        if (formTotpStatus == null) {
+            return;
+        }
+        if (formTotp.isEmpty()) {
+            formTotpStatus.setText(tr("totp.form.none"));
+            formTotpAdd.setText(tr("totp.form.add"));
+        } else {
+            String who;
+            try {
+                Totp.Config c = Totp.parse(formTotp);
+                who = !c.issuer().isEmpty() ? c.issuer() : c.label();
+            } catch (Totp.InvalidTotpException ex) {
+                who = "";
+            }
+            formTotpStatus.setText(who.isEmpty() ? tr("totp.form.set") : tr("totp.form.set.named", who));
+            formTotpAdd.setText(tr("totp.form.replace"));
+        }
+        formTotpRemove.setVisible(!formTotp.isEmpty());
+        formTotpRemove.setManaged(!formTotp.isEmpty());
+    }
+
+    /**
+     * Diálogo "Adicionar código 2FA": cola-se a chave secreta ou o link
+     * otpauth:// que o site mostra. Enquanto digita, mostra o código que essa
+     * chave gera AGORA, para conferir com o site antes de salvar. Na primeira
+     * vez, avisa que guardar senha e 2FA juntos enfraquece o segundo fator.
+     */
+    private void onAddTotp() {
+        Dialog<ButtonType> dialog = new Dialog<>();
+        dialog.setTitle(tr("totp.add.title"));
+        dialog.setHeaderText(tr("totp.add.header"));
+        applyTheme(dialog.getDialogPane());
+        loadDialogIcon(dialog);
+        TextField input = new TextField();
+        input.setPromptText(tr("totp.add.prompt"));
+        Label help = new Label(tr("totp.add.help"));
+        help.setWrapText(true);
+        help.getStyleClass().add("field-help");
+        Label preview = new Label(" ");
+        preview.setWrapText(true);
+        preview.getStyleClass().add("totp-preview");
+        VBox content = new VBox(10, input, preview, help);
+        content.setPrefWidth(460);
+        dialog.getDialogPane().setContent(content);
+        ButtonType use = new ButtonType(tr("totp.add.use"), ButtonBar.ButtonData.OK_DONE);
+        ButtonType cancel = new ButtonType(tr("button.cancel"), ButtonBar.ButtonData.CANCEL_CLOSE);
+        dialog.getDialogPane().getButtonTypes().setAll(use, cancel);
+        Node useBtn = dialog.getDialogPane().lookupButton(use);
+        useBtn.setDisable(true);
+        Totp.Config[] parsed = new Totp.Config[1];
+        input.textProperty().addListener((o, a, t) -> {
+            try {
+                parsed[0] = Totp.parse(t);
+                preview.setText(tr("totp.add.preview", Totp.grouped(parsed[0].codeAt(System.currentTimeMillis()))));
+                preview.getStyleClass().remove("totp-preview-error");
+                useBtn.setDisable(false);
+            } catch (Totp.InvalidTotpException ex) {
+                parsed[0] = null;
+                preview.setText(t == null || t.isBlank() ? " "
+                        : tr("totp.error." + ex.reason().name().toLowerCase(Locale.ROOT)));
+                if (!preview.getStyleClass().contains("totp-preview-error")) {
+                    preview.getStyleClass().add("totp-preview-error");
+                }
+                useBtn.setDisable(true);
+            }
+        });
+        Platform.runLater(input::requestFocus);
+        if (dialog.showAndWait().orElse(cancel) != use || parsed[0] == null) {
+            return;
+        }
+        if (!UserPreferences.loadTotpWarned()) {
+            Alert warn = new Alert(Alert.AlertType.WARNING);
+            warn.setTitle(tr("totp.warn.title"));
+            warn.setHeaderText(tr("totp.warn.header"));
+            setWrappingContent(warn, tr("totp.warn.content"));
+            applyTheme(warn.getDialogPane());
+            loadDialogIcon(warn);
+            ButtonType ok = new ButtonType(tr("totp.warn.ok"), ButtonBar.ButtonData.OK_DONE);
+            ButtonType back = new ButtonType(tr("button.cancel"), ButtonBar.ButtonData.CANCEL_CLOSE);
+            warn.getButtonTypes().setAll(back, ok);
+            if (warn.showAndWait().orElse(back) != ok) {
+                return;
+            }
+            UserPreferences.saveTotpWarned();
+        }
+        formTotp = parsed[0].toUri();
+        refreshFormTotp();
+    }
+
+    /** Configurações → "Apagar todos os códigos 2FA": tira o link de todas as credenciais. */
+    private void onClearAllTotp() {
+        long n = entries.stream().filter(PasswordEntry::hasTotp).count();
+        if (n == 0) {
+            return;
+        }
+        Alert alert = new Alert(Alert.AlertType.WARNING);
+        alert.setTitle(tr("totp.clear.title"));
+        alert.setHeaderText(tr(n == 1 ? "totp.clear.header.one" : "totp.clear.header.other", n));
+        setWrappingContent(alert, tr("totp.clear.content"));
+        applyTheme(alert.getDialogPane());
+        loadDialogIcon(alert);
+        ButtonType del = new ButtonType(tr("totp.clear.confirm"), ButtonBar.ButtonData.OK_DONE);
+        ButtonType cancel = new ButtonType(tr("button.cancel"), ButtonBar.ButtonData.CANCEL_CLOSE);
+        alert.getButtonTypes().setAll(cancel, del);
+        ((Button) alert.getDialogPane().lookupButton(del)).setDefaultButton(false);
+        ((Button) alert.getDialogPane().lookupButton(cancel)).setDefaultButton(true);
+        if (alert.showAndWait().orElse(cancel) != del) {
+            return;
+        }
+        List<PasswordEntry> updated = new ArrayList<>();
+        for (PasswordEntry e : entries) {
+            updated.add(e.hasTotp() ? e.withTotp("") : e);
+        }
+        if (!persist(updated)) {
+            return;
+        }
+        revealedEntries.clear();
+        entries.setAll(updated);
+        UserPreferences.markBackupPendingIfNeeded();
+        showNav("settings");
+        setStatus(tr("totp.cleared"), true);
+    }
+
+    /** Uma linha do formulário de campos: nome, valor (mascarado se oculto), "Oculto", remover. */
+    private static final class FieldRow {
+        final TextField name = new TextField();
+        final TextField plain = new TextField();
+        final PasswordField mask = new PasswordField();
+        final CheckBox hidden = new CheckBox();
+        final StackPane valueHolder = new StackPane();
+        HBox node;
+        // Valor oculto que veio do cofre: desmarcar "Oculto" pede a senha mestre.
+        boolean protectedValue;
+        boolean reverting;
+    }
+
+    private FieldRow addFieldRow(CustomField f, boolean fromVault) {
+        FieldRow row = new FieldRow();
+        row.name.setPromptText(tr("fields.name.prompt"));
+        row.name.setText(f.name());
+        row.name.setPrefColumnCount(10);
+        row.plain.setPromptText(tr("fields.value.prompt"));
+        row.mask.setPromptText(tr("fields.value.prompt"));
+        row.plain.textProperty().bindBidirectional(row.mask.textProperty());
+        row.plain.setText(f.value());
+        row.valueHolder.getChildren().addAll(row.plain, row.mask);
+        HBox.setHgrow(row.valueHolder, Priority.ALWAYS);
+        row.hidden.setText(tr("fields.hidden"));
+        row.hidden.setSelected(f.hidden());
+        row.protectedValue = fromVault && f.hidden() && !f.value().isEmpty();
+        Runnable showValue = () -> {
+            row.plain.setVisible(!row.hidden.isSelected());
+            row.mask.setVisible(row.hidden.isSelected());
+        };
+        showValue.run();
+        row.hidden.selectedProperty().addListener((o, was, is) -> {
+            if (row.reverting) {
+                return;
+            }
+            if (!is && row.protectedValue) {
+                if (!askMasterPassword()) {
+                    row.reverting = true;
+                    row.hidden.setSelected(true);
+                    row.reverting = false;
+                    return;
+                }
+                row.protectedValue = false;
+            }
+            showValue.run();
+        });
+        Button remove = iconButton(AppIcons.CLOSE, tr("fields.remove"), () -> {
+            customFieldsBox.getChildren().remove(row.node);
+            fieldRows.remove(row);
+        });
+        row.node = new HBox(8, row.name, row.valueHolder, row.hidden, remove);
+        row.node.setAlignment(Pos.CENTER_LEFT);
+        row.node.getStyleClass().add("custom-field-row");
+        fieldRows.add(row);
+        customFieldsBox.getChildren().add(row.node);
+        return row;
+    }
+
+    private void setFormFields(List<CustomField> fields) {
+        if (customFieldsBox == null) {
+            return;
+        }
+        fieldRows.clear();
+        customFieldsBox.getChildren().clear();
+        for (CustomField f : fields) {
+            addFieldRow(f, true);
+        }
+    }
+
+    /** O que está no formulário, já normalizado (linhas vazias somem). */
+    private List<CustomField> formFields() {
+        List<CustomField> raw = new ArrayList<>();
+        for (FieldRow r : fieldRows) {
+            raw.add(new CustomField(r.name.getText(), r.plain.getText(), r.hidden.isSelected()));
+        }
+        return PasswordEntry.normalizeFields(raw);
+    }
+
+    /** "Apagar histórico": confirma e regrava a credencial sem as senhas anteriores. */
+    private void clearHistory(PasswordEntry e) {
+        Alert alert = new Alert(Alert.AlertType.CONFIRMATION);
+        alert.setTitle(tr("detail.history.clear.title"));
+        alert.setHeaderText(tr("detail.history.clear.header", e.getService()));
+        setWrappingContent(alert, tr("detail.history.clear.content"));
+        applyTheme(alert.getDialogPane());
+        loadDialogIcon(alert);
+        ButtonType clearType = new ButtonType(tr("detail.history.clear"), ButtonBar.ButtonData.OK_DONE);
+        ButtonType cancelType = new ButtonType(tr("button.cancel"), ButtonBar.ButtonData.CANCEL_CLOSE);
+        alert.getButtonTypes().setAll(clearType, cancelType);
+        if (alert.showAndWait().orElse(cancelType) != clearType) {
+            return;
+        }
+        int idx = -1;
+        for (int i = 0; i < entries.size(); i++) {
+            if (entries.get(i) == e) {
+                idx = i;
+            }
+        }
+        if (idx < 0) {
+            return;
+        }
+        PasswordEntry cleaned = e.withoutHistory();
+        List<PasswordEntry> updated = new ArrayList<>(entries);
+        updated.set(idx, cleaned);
+        if (!persist(updated)) {
+            return; // erro já mostrado; nada mudou na tela
+        }
+        if (revealedEntries.remove(e)) {
+            revealedEntries.add(cleaned);
+        }
+        entries.set(idx, cleaned);
+        historyOpenFor = null;
+        historyRevealedFor = null;
+        if (credentialList != null) {
+            credentialList.getSelectionModel().select(cleaned);
+        }
+        renderDetail(cleaned);
+        setStatus(tr("detail.history.cleared"), true);
+    }
+
+    /** A senha nova é uma que esta credencial já usou: avisa e deixa voltar. */
+    private boolean confirmReusePrevious(String service) {
+        Alert alert = new Alert(Alert.AlertType.WARNING);
+        alert.setTitle(tr("history.reuse.title"));
+        alert.setHeaderText(tr("history.reuse.header", service));
+        setWrappingContent(alert, tr("history.reuse.content"));
+        applyTheme(alert.getDialogPane());
+        loadDialogIcon(alert);
+        ButtonType useType = new ButtonType(tr("history.reuse.use"), ButtonBar.ButtonData.OTHER);
+        ButtonType backType = new ButtonType(tr("history.reuse.back"), ButtonBar.ButtonData.CANCEL_CLOSE);
+        alert.getButtonTypes().setAll(backType, useType);
+        return alert.showAndWait().orElse(backType) == useType;
     }
 
     /**
@@ -1265,6 +2097,16 @@ public class MainApp extends Application {
      * reiniciar. Três letras (siglas como "DIO") usam uma fonte um pouco menor.
      */
     private Region avatarNode(PasswordEntry e, String sizeStyleClass) {
+        if (e.isNote()) {
+            // Nota segura: um selo próprio (folha com linhas), não as iniciais.
+            Label note = new Label();
+            note.setGraphic(AppIcons.icon(AppIcons.NOTE, "detail-monogram".equals(sizeStyleClass) ? 26 : 18,
+                    "app-icon-on-avatar"));
+            note.getStyleClass().addAll(sizeStyleClass, "monogram-note");
+            note.setMinSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
+            note.setAccessibleRole(javafx.scene.AccessibleRole.NODE);
+            return note;
+        }
         String initials = Monogram.initials(e.getService());
         Label mono = new Label(initials);
         mono.getStyleClass().add(sizeStyleClass);
@@ -1309,7 +2151,11 @@ public class MainApp extends Application {
                 || !isBlank(accountField.getText())
                 || !isBlank(passwordField.getText())
                 || !isBlank(urlField.getText())
-                || !isBlank(notesField.getText());
+                || !isBlank(notesField.getText())
+                || !isBlank(tagsField.getText())
+                || favoriteCheck.isSelected()
+                || !formFields().isEmpty()
+                || !formTotp.isEmpty();
     }
 
     private static boolean isBlank(String s) {
@@ -1344,6 +2190,12 @@ public class MainApp extends Application {
             return true;
         }
         if (!textEquals(notesField.getText(), e.getNotes())) {
+            return true;
+        }
+        if (!PasswordEntry.parseTagInput(tagsField.getText()).equals(e.getTags())
+                || favoriteCheck.isSelected() != e.isFavorite()
+                || !formFields().equals(e.getFields())
+                || !formTotp.equals(e.getTotp())) {
             return true;
         }
         if (!isBlank(passwordField.getText())) {
@@ -1433,6 +2285,12 @@ public class MainApp extends Application {
         accountField.setText(e.getAccount());
         urlField.setText(e.getUrl());
         notesField.setText(e.getNotes());
+        tagsField.setText(String.join(", ", e.getTags()));
+        favoriteCheck.setSelected(e.isFavorite());
+        setFormFields(e.getFields());
+        formIsNote = e.isNote();
+        formTotp = ""; // o 2FA é da CONTA original; a cópia não leva
+        refreshFormTotp();
         upperCheck.setSelected(e.isUseUpper());
         lowerCheck.setSelected(e.isUseLower());
         numberCheck.setSelected(e.isUseNumbers());
@@ -1450,8 +2308,41 @@ public class MainApp extends Application {
         }
         boolean editing = editingEntry != null;
 
-        Label heading = new Label(editing ? tr("form.edit.title") : tr("form.new.title"));
+        Label heading = new Label(formIsNote
+                ? tr(editing ? "note.form.edit.title" : "note.form.new.title")
+                : tr(editing ? "form.edit.title" : "form.new.title"));
         heading.getStyleClass().add("detail-title");
+        notesField.setPrefRowCount(formIsNote ? 10 : 2);
+        serviceField.setPromptText(tr(formIsNote ? "note.title.prompt" : "prompt.service"));
+        notesField.setPromptText(tr(formIsNote ? "note.text.prompt" : "prompt.notes"));
+        // Tipo (só ao criar): credencial ou nota segura. O que já foi digitado
+        // nos campos em comum (nome, texto, etiquetas, campos) continua lá.
+        HBox typeBar = null;
+        if (!editing) {
+            ToggleGroup typeGroup = new ToggleGroup();
+            ToggleButton asLogin = new ToggleButton(tr("type.login"));
+            ToggleButton asNote = new ToggleButton(tr("type.note"));
+            for (ToggleButton tb : List.of(asLogin, asNote)) {
+                tb.setToggleGroup(typeGroup);
+                tb.getStyleClass().add("type-toggle");
+            }
+            asLogin.getStyleClass().add("type-toggle-left");
+            asNote.getStyleClass().add("type-toggle-right");
+            (formIsNote ? asNote : asLogin).setSelected(true);
+            typeGroup.selectedToggleProperty().addListener((o, was, now) -> {
+                if (now == null) {
+                    was.setSelected(true); // sempre um dos dois marcado
+                    return;
+                }
+                boolean note = now == asNote;
+                if (note != formIsNote) {
+                    formIsNote = note;
+                    renderDetail(null);
+                }
+            });
+            typeBar = new HBox(0, asLogin, asNote);
+            typeBar.getStyleClass().add("type-bar");
+        }
 
         GridPane grid = new GridPane();
         grid.setHgap(14);
@@ -1466,15 +2357,40 @@ public class MainApp extends Application {
             grid.getColumnConstraints().add(fc);
         }
         int r = 0;
+        if (formIsNote) {
+            grid.add(fieldBlock(tr("note.title"), serviceField), 0, r++, 2, 1);
+            grid.add(fieldBlock(tr("note.text"), notesField), 0, r++, 2, 1);
+        } else {
         grid.add(fieldBlock(tr("service"), serviceField), 0, r);
         grid.add(fieldBlock(tr("account"), accountField), 1, r++);
         grid.add(fieldBlock(tr("password"), passwordRowNode()), 0, r++, 2, 1);
         grid.add(strengthRowNode(), 0, r++, 2, 1);
         grid.add(generationControlsNode(), 0, r++, 2, 1);
         grid.add(fieldBlock(tr("url"), urlField), 0, r++, 2, 1);
-        grid.add(fieldBlock(tr("notes"), notesField), 0, r++, 2, 1);
+        if (UserPreferences.loadTotpEnabled()) {
+            HBox totpBox = new HBox(10, formTotpStatus, formTotpAdd, formTotpRemove);
+            totpBox.setAlignment(Pos.CENTER_LEFT);
+            grid.add(fieldBlock(tr("totp.code"), totpBox), 0, r++, 2, 1);
+        }
+        }
+        grid.add(fieldBlock(tr("tags"), tagsField), 0, r++, 2, 1);
+        Button addField = new Button("+  " + tr("fields.add"));
+        addField.getStyleClass().add("button-ghost");
+        addField.setOnAction(a -> addFieldRow(new CustomField("", "", false), false).name.requestFocus());
+        addField.disableProperty().bind(javafx.beans.binding.Bindings.size(customFieldsBox.getChildren())
+                .greaterThanOrEqualTo(PasswordEntry.MAX_FIELDS));
+        Label fieldsHelp = new Label(tr("fields.help"));
+        fieldsHelp.setWrapText(true);
+        fieldsHelp.getStyleClass().add("field-help");
+        grid.add(fieldBlock(tr("fields.title"), new VBox(6, customFieldsBox, addField, fieldsHelp)), 0, r++, 2, 1);
+        if (!formIsNote) {
+            grid.add(fieldBlock(tr("notes"), notesField), 0, r++, 2, 1);
+        }
+        VBox favBlock = new VBox(favoriteCheck);
+        favBlock.getStyleClass().add("field-block");
+        grid.add(favBlock, 0, r++, 2, 1);
 
-        Button save = new Button(tr("form.save"));
+        Button save = new Button(tr(formIsNote ? "note.save" : "form.save"));
         save.getStyleClass().add("button-primary");
         save.setOnAction(e -> onSave());
         Button cancel = new Button(tr("form.cancel"));
@@ -1487,7 +2403,11 @@ public class MainApp extends Application {
         });
         HBox buttons = new HBox(10, save, cancel);
 
-        VBox body = new VBox(8, heading, grid, buttons);
+        VBox body = new VBox(8, heading);
+        if (typeBar != null) {
+            body.getChildren().add(typeBar);
+        }
+        body.getChildren().addAll(grid, buttons);
         body.getStyleClass().add("detail-body");
         ScrollPane sp = new ScrollPane(body);
         sp.setFitToWidth(true);
@@ -2323,9 +3243,103 @@ public class MainApp extends Application {
         importBtn.setOnAction(e -> onImport());
         Region row = actionRow(AppIcons.SWAP, new VBox(4, title, desc), importBtn);
         row.getStyleClass().add("backup-migration-row");
-        VBox box = new VBox(10, header, row);
+
+        Label exTitle = new Label(tr("export.card.title"));
+        exTitle.getStyleClass().add("backup-card-title-secondary");
+        Label exDesc = new Label(tr("export.card.desc"));
+        exDesc.setWrapText(true);
+        exDesc.getStyleClass().add("backup-desc");
+        Button exportBtn = new Button(tr("export.card.action"));
+        exportBtn.getStyleClass().add("button-secondary");
+        exportBtn.setMinWidth(Region.USE_PREF_SIZE);
+        exportBtn.setDisable(entries.isEmpty());
+        exportBtn.setOnAction(e -> onExportCsv());
+        Region exRow = actionRow(AppIcons.FILE, new VBox(4, exTitle, exDesc), exportBtn);
+        exRow.getStyleClass().add("backup-migration-row");
+        VBox box = new VBox(10, header, row, exRow);
         box.getStyleClass().add("backup-migration");
         return box;
+    }
+
+    /**
+     * "Exportar CSV": aviso de que o arquivo sai SEM criptografia (com uma
+     * caixa "Entendo" que precisa ser marcada), senha mestre, local do
+     * arquivo — e, depois de gravar, a oferta de apagar o arquivo com
+     * segurança (SecureDelete) quando a pessoa terminar de usá-lo.
+     */
+    private void onExportCsv() {
+        if (entries.isEmpty()) {
+            return;
+        }
+        Alert warn = new Alert(Alert.AlertType.WARNING);
+        warn.setTitle(tr("export.warn.title"));
+        warn.setHeaderText(tr("export.warn.header"));
+        Label body = new Label(tr("export.warn.content"));
+        body.setWrapText(true);
+        CheckBox understood = new CheckBox(tr("export.warn.check"));
+        understood.setWrapText(true);
+        VBox content = new VBox(12, body, understood);
+        content.setPrefWidth(460);
+        warn.getDialogPane().setContent(content);
+        applyTheme(warn.getDialogPane());
+        loadDialogIcon(warn);
+        ButtonType go = new ButtonType(tr("export.warn.continue"), ButtonBar.ButtonData.OK_DONE);
+        ButtonType cancel = new ButtonType(tr("button.cancel"), ButtonBar.ButtonData.CANCEL_CLOSE);
+        warn.getButtonTypes().setAll(cancel, go);
+        Button goBtn = (Button) warn.getDialogPane().lookupButton(go);
+        goBtn.setDefaultButton(false);
+        ((Button) warn.getDialogPane().lookupButton(cancel)).setDefaultButton(true);
+        goBtn.disableProperty().bind(understood.selectedProperty().not());
+        if (warn.showAndWait().orElse(cancel) != go) {
+            return;
+        }
+        if (!askMasterPassword()) {
+            return;
+        }
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle(tr("export.chooser.title"));
+        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter(tr("import.chooser.filter"), "*.csv"));
+        chooser.setInitialFileName("revolkov-export-"
+                + java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ISO_LOCAL_DATE) + ".csv");
+        File file = chooser.showSaveDialog(primaryStage);
+        if (file == null) {
+            return;
+        }
+        Path target = file.toPath();
+        List<PasswordEntry> snapshot = new ArrayList<>(entries);
+        try {
+            Files.write(target, CsvExporter.toCsvBytes(snapshot));
+        } catch (IOException | RuntimeException e) {
+            AppLog.plain("falha ao gravar a exportação CSV", e);
+            showError(tr("export.error", String.valueOf(e.getMessage())));
+            return;
+        }
+        AppLog.plain("exportação CSV gravada: " + snapshot.size() + " credenciais");
+        setStatus(tr("export.done.status", snapshot.size()), true);
+        offerSecureDelete(target, snapshot.size());
+    }
+
+    private void offerSecureDelete(Path file, int count) {
+        Alert done = new Alert(Alert.AlertType.INFORMATION);
+        done.setTitle(tr("export.done.title"));
+        done.setHeaderText(tr(count == 1 ? "export.done.header.one" : "export.done.header.other", count));
+        setWrappingContent(done, tr("export.done.content", file.toString()));
+        applyTheme(done.getDialogPane());
+        loadDialogIcon(done);
+        ButtonType shred = new ButtonType(tr("export.shred"), ButtonBar.ButtonData.OTHER);
+        ButtonType keep = new ButtonType(tr("export.keep"), ButtonBar.ButtonData.OK_DONE);
+        done.getButtonTypes().setAll(shred, keep);
+        if (done.showAndWait().orElse(keep) != shred) {
+            setStatus(tr("export.kept.status"), false);
+            return;
+        }
+        try {
+            SecureDelete.overwriteAndDelete(file);
+            setStatus(tr("export.shredded"), true);
+        } catch (IOException | RuntimeException e) {
+            AppLog.plain("falha ao apagar com segurança a exportação CSV", e);
+            showError(tr("export.shred.error", String.valueOf(e.getMessage())));
+        }
     }
 
     private static void addBackupFact(GridPane grid, int row, String label, String value) {
@@ -2481,8 +3495,32 @@ public class MainApp extends Application {
                 fieldBlock(tr("settings.language"), lang),
                 fieldBlock(tr("settings.autolock"), new VBox(6, autolock, autolockHelp)),
                 fieldBlock(tr("settings.clipboard"), new VBox(6, clipboardDelay, clipboardHelp)),
-                fieldBlock(tr("settings.list"), new VBox(6, showAccount, showAccountHelp)));
+                fieldBlock(tr("settings.list"), new VBox(6, showAccount, showAccountHelp)),
+                fieldBlock(tr("totp.title"), buildTotpSettings()));
         return box;
+    }
+
+    /** Configurações → "Códigos 2FA": ligar/desligar + apagar todos. */
+    private Region buildTotpSettings() {
+        CheckBox enabled = new CheckBox(tr("settings.totp.enabled"));
+        enabled.setWrapText(true);
+        enabled.setSelected(UserPreferences.loadTotpEnabled());
+        long stored = entries.stream().filter(PasswordEntry::hasTotp).count();
+        Label help = new Label(tr("settings.totp.help"));
+        help.setWrapText(true);
+        help.getStyleClass().add("field-help");
+        Label storedNote = new Label(tr(stored == 1 ? "settings.totp.stored.one" : "settings.totp.stored.other", stored));
+        storedNote.setWrapText(true);
+        storedNote.getStyleClass().add("field-help");
+        Button clearAll = new Button(tr("settings.totp.clear"));
+        clearAll.getStyleClass().add("button-secondary");
+        clearAll.setDisable(stored == 0);
+        clearAll.setOnAction(a -> onClearAllTotp());
+        enabled.selectedProperty().addListener((o, a, on) -> {
+            UserPreferences.saveTotpEnabled(on);
+            setStatus(tr(on ? "settings.totp.on" : "settings.totp.off"), true);
+        });
+        return new VBox(6, enabled, help, storedNote, clearAll);
     }
 
     private Region buildHelpPage() {
@@ -2569,6 +3607,10 @@ public class MainApp extends Application {
         storage = null;
         entries.clear();
         revealedEntries.clear();
+        historyOpenFor = null;
+        historyRevealedFor = null;
+        fieldsRevealedFor = null;
+        stopTotpTicker();
         leakCounts.clear();
         leakCheckedAtThisSession = 0;
         leakLastAttemptFailed = false;
@@ -2772,7 +3814,8 @@ public class MainApp extends Application {
      * (ver LeakCheckSummary), para dentro do cofre — só se a varredura
      * terminar sem erro de rede. A página Segurança mostra esse resumo.
      */
-    private void runLeakCheck(List<PasswordEntry> toCheck) {
+    private void runLeakCheck(List<PasswordEntry> all) {
+        List<PasswordEntry> toCheck = all.stream().filter(x -> !x.isNote()).toList(); // nota não tem senha
         if (toCheck.isEmpty()) {
             setStatus(tr("leakcheck.empty"), false);
             return;
@@ -2923,7 +3966,10 @@ public class MainApp extends Application {
     private String tr(String key, Object... args) {
         // Com o Locale do app (não o do sistema): números saem "24.000.000"
         // em português/espanhol e "24,000,000" em inglês.
-        return new MessageFormat(messages.getString(key), language).format(args);
+        // Apóstrofo no texto ("It's", "Couldn't") é literal: o MessageFormat o
+        // trata como início de trecho entre aspas — sumia, e um {0} depois dele
+        // aparecia cru na tela. Dobrar ('') faz o MessageFormat escrever um só.
+        return new MessageFormat(messages.getString(key).replace("'", "''"), language).format(args);
     }
 
     private void changeLanguage(String code) {
@@ -2994,7 +4040,7 @@ public class MainApp extends Application {
         serviceField.setPromptText(tr("prompt.service"));
         serviceField.setMaxWidth(Double.MAX_VALUE);
         serviceField.focusedProperty().addListener((obs, was, is) -> {
-            if (!is) {
+            if (!is && !formIsNote) {
                 loadPreferencesForService(serviceField.getText());
             }
         });
@@ -3034,6 +4080,31 @@ public class MainApp extends Application {
         urlField.setPromptText(tr("prompt.url"));
         urlField.setMaxWidth(Double.MAX_VALUE);
         urlField.setOnAction(e -> onSave());
+
+        tagsField = new TextField();
+        tagsField.setPromptText(tr("prompt.tags"));
+        tagsField.setMaxWidth(Double.MAX_VALUE);
+        tagsField.setOnAction(e -> onSave());
+        favoriteCheck = new CheckBox(tr("form.favorite"));
+        customFieldsBox = new VBox(6);
+        customFieldsBox.getStyleClass().add("custom-fields-box");
+        formTotpStatus = new Label();
+        formTotpStatus.getStyleClass().add("field-help");
+        formTotpStatus.setMinWidth(0);
+        HBox.setHgrow(formTotpStatus, Priority.ALWAYS);
+        formTotpStatus.setMaxWidth(Double.MAX_VALUE);
+        formTotpAdd = new Button();
+        formTotpAdd.getStyleClass().add("button-secondary");
+        formTotpAdd.setMinWidth(Region.USE_PREF_SIZE);
+        formTotpAdd.setOnAction(a -> onAddTotp());
+        formTotpRemove = new Button(tr("totp.form.remove"));
+        formTotpRemove.getStyleClass().add("button-ghost");
+        formTotpRemove.setMinWidth(Region.USE_PREF_SIZE);
+        formTotpRemove.setOnAction(a -> {
+            formTotp = "";
+            refreshFormTotp();
+        });
+        refreshFormTotp();
 
         notesField = new TextArea();
         notesField.setPromptText(tr("prompt.notes"));
@@ -3233,6 +4304,9 @@ public class MainApp extends Application {
      * e grava tudo de novo no arquivo .txt.
      */
     private boolean onSave() {
+        if (formIsNote) {
+            return saveNote();
+        }
         String service = serviceField.getText();
         String account = accountField.getText();
         String typedPassword = passwordField.getText();
@@ -3267,11 +4341,25 @@ public class MainApp extends Application {
                 url, notes,
                 upperCheck.isSelected(), lowerCheck.isSelected(),
                 numberCheck.isSelected(), symbolCheck.isSelected(),
-                normalizedPasswordLength());
+                normalizedPasswordLength())
+                .withTags(PasswordEntry.parseTagInput(tagsField.getText()))
+                .withFavorite(favoriteCheck.isSelected())
+                .withFields(formFields())
+                // Recurso 2FA desligado: o formulário não mostra o campo, então
+                // a edição mantém o código que já estava salvo (sem apagar nada).
+                .withTotp(UserPreferences.loadTotpEnabled() ? formTotp
+                        : editingEntry != null ? editingEntry.getTotp() : "");
         // Identidade (formato v3): edição mantém o identificador e a data de
         // criação da credencial editada; credencial nova ganha os seus agora.
         long now = System.currentTimeMillis();
         PasswordEntry newEntry = editingEntry != null ? draft.editedFrom(editingEntry, now) : draft.asNew(now);
+
+        // Voltar para uma senha que esta credencial JÁ usou desfaz a troca —
+        // se a antiga foi trocada por ter vazado, ela continua comprometida.
+        if (editingEntry != null && !finalPassword.equals(editingEntry.getPassword())
+                && editingEntry.usedBefore(finalPassword) && !confirmReusePrevious(editingEntry.getService())) {
+            return false; // formulário continua aberto
+        }
 
         PasswordEntry previousEntry = editingEntry; // null = credencial nova
         // As mudanças são montadas numa CÓPIA da lista; `entries` (o que a
@@ -3308,6 +4396,13 @@ public class MainApp extends Application {
                 }
                 if (choice == DuplicateChoice.REPLACE) {
                     replaced.addAll(sameKey);
+                    // Substituir = editar a existente: a senha que ela tinha
+                    // vai para o histórico em vez de sumir.
+                    newEntry = draft.editedFrom(sameKey.get(0), now);
+                    if (!UserPreferences.loadTotpEnabled()) {
+                        newEntry = newEntry.withTotp(sameKey.get(0).getTotp());
+                    }
+                    previousEntry = sameKey.get(0);
                 }
             }
         }
@@ -3336,7 +4431,7 @@ public class MainApp extends Application {
         formOpen = false;
         clearFormFields();
         if (credentialList != null) {
-            pageSubtitle.setText(vaultCountText(entries.size()));
+            pageSubtitle.setText(vaultCountText());
             credentialList.getSelectionModel().select(newEntry);
             renderDetail(newEntry);
             refreshVaultLayout();
@@ -3345,13 +4440,60 @@ public class MainApp extends Application {
         // Aviso de senha duplicada: comparado DEPOIS de já ter salvo, porque
         // "sem bloquear nem nada" — a credencial já está garantida no cofre
         // antes de qualquer aviso aparecer na tela.
+        PasswordEntry savedEntry = newEntry;
         List<String> outrosServicos = entries.stream()
-                .filter(existing -> existing != newEntry && existing.getPassword().equals(newEntry.getPassword()))
+                .filter(existing -> existing != savedEntry && existing.getPassword().equals(savedEntry.getPassword()))
                 .map(PasswordEntry::getService)
                 .distinct()
                 .toList();
         if (!outrosServicos.isEmpty()) {
-            showDuplicatePasswordWarning(newEntry.getService(), String.join(", ", outrosServicos));
+            showDuplicatePasswordWarning(savedEntry.getService(), String.join(", ", outrosServicos));
+        }
+        return true;
+    }
+
+    /**
+     * Salvar no modo nota segura: só o título é obrigatório. Sem conta nem
+     * senha, não há pergunta de duplicado (serviço + conta) nem aviso de
+     * senha repetida.
+     */
+    private boolean saveNote() {
+        String title = serviceField.getText() == null ? "" : serviceField.getText().strip();
+        if (title.isEmpty()) {
+            showError(tr("note.error.title"));
+            return false;
+        }
+        String text = notesField.getText() == null ? "" : notesField.getText().strip();
+        PasswordEntry draft = PasswordEntry.note(title, text)
+                .withTags(PasswordEntry.parseTagInput(tagsField.getText()))
+                .withFavorite(favoriteCheck.isSelected())
+                .withFields(formFields());
+        long now = System.currentTimeMillis();
+        PasswordEntry previous = editingEntry;
+        PasswordEntry saved = previous != null ? draft.editedFrom(previous, now) : draft.asNew(now);
+        List<PasswordEntry> updated = new ArrayList<>(entries);
+        updated.removeIf(x -> x == previous);
+        updated.add(saved);
+        if (!persist(updated)) {
+            return false;
+        }
+        if (previous != null) {
+            entries.remove(previous);
+            revealedEntries.remove(previous);
+        }
+        entries.add(saved);
+        if (BackupPolicy.savedCredentialNeedsBackup(previous, saved)) {
+            UserPreferences.markBackupPendingIfNeeded();
+        }
+        setStatus(tr("note.saved", saved.getService()), true);
+        editingEntry = null;
+        formOpen = false;
+        clearFormFields();
+        if (credentialList != null) {
+            pageSubtitle.setText(vaultCountText());
+            credentialList.getSelectionModel().select(saved);
+            renderDetail(saved);
+            refreshVaultLayout();
         }
         return true;
     }
@@ -3375,6 +4517,12 @@ public class MainApp extends Application {
         accountField.setText(selected.getAccount());
         urlField.setText(selected.getUrl());
         notesField.setText(selected.getNotes());
+        tagsField.setText(String.join(", ", selected.getTags()));
+        favoriteCheck.setSelected(selected.isFavorite());
+        setFormFields(selected.getFields());
+        formIsNote = selected.isNote();
+        formTotp = selected.getTotp();
+        refreshFormTotp();
         passwordField.clear();
         passwordField.setPromptText(tr("prompt.password.edit"));
         setPasswordVisible(false);
@@ -3886,7 +5034,8 @@ public class MainApp extends Application {
         Map<Field, Integer> mapping = currentMapping(combos, presetCombo.getValue(), headers);
         List<String> accFallback = presetCombo.getValue() == null
                 ? null : presetCombo.getValue().aliases().get(Field.ACCOUNT);
-        VaultImporter.Result built = VaultImporter.build(dataRows, mapping, accFallback, headers);
+        VaultImporter.Result built = VaultImporter.build(dataRows, mapping, accFallback, headers,
+                UserPreferences.loadTotpEnabled());
 
         String mode = (String) dedupe.getSelectedToggle().getUserData();
         // Trabalha numa cópia: `entries` só muda se o cofre for gravado.
@@ -3941,6 +5090,8 @@ public class MainApp extends Application {
             Map<Field, Integer> pm = VaultImporter.autoMap(headers, preset);
             m.put(Field.TOTP, pm.get(Field.TOTP));   // não é mapeável pelo usuário
             m.put(Field.FOLDER, pm.get(Field.FOLDER));
+            m.put(Field.FIELDS, pm.get(Field.FIELDS));
+            m.put(Field.TYPE, pm.get(Field.TYPE));
         }
         return m;
     }
@@ -4007,21 +5158,7 @@ public class MainApp extends Application {
             return;
         }
         try {
-            long size = Files.size(file);
-            byte[] buf = new byte[8192];
-            java.security.SecureRandom rnd = new java.security.SecureRandom();
-            try (java.nio.channels.FileChannel ch = java.nio.channels.FileChannel.open(
-                    file, java.nio.file.StandardOpenOption.WRITE)) {
-                long done = 0;
-                while (done < size) {
-                    rnd.nextBytes(buf);
-                    int n = (int) Math.min(buf.length, size - done);
-                    ch.write(java.nio.ByteBuffer.wrap(buf, 0, n));
-                    done += n;
-                }
-                ch.force(true);
-            }
-            Files.delete(file);
+            SecureDelete.overwriteAndDelete(file);
             setStatus(tr("import.shred.done"), true);
         } catch (IOException e) {
             AppLog.plain("falha ao apagar o arquivo importado com sobrescrita", e);
@@ -4042,9 +5179,12 @@ public class MainApp extends Application {
         if (!confirmDelete(selected)) {
             return;
         }
+        // "Excluir" move para a lixeira (30 dias); excluir de vez é na página Lixeira.
         List<PasswordEntry> updated = new ArrayList<>(entries);
         updated.removeIf(x -> x == selected);
-        if (!persist(updated)) {
+        List<PasswordEntry> trash = new ArrayList<>(storage.loadTrash());
+        trash.add(0, selected.trashed(System.currentTimeMillis()));
+        if (!persist(updated, trash)) {
             return; // não gravou: a credencial continua na lista e no cofre
         }
         if (BackupPolicy.deletionNeedsBackup()) {
@@ -4052,11 +5192,11 @@ public class MainApp extends Application {
         }
         entries.remove(selected);
         revealedEntries.remove(selected);
-        setStatus(tr("status.removed"), true);
+        setStatus(tr("status.trashed"), true);
         formOpen = false;
         editingEntry = null;
         if (credentialList != null) {
-            pageSubtitle.setText(vaultCountText(entries.size()));
+            pageSubtitle.setText(vaultCountText());
             renderDetail(selectedEntry());
             refreshVaultLayout();
         }
@@ -4314,6 +5454,12 @@ public class MainApp extends Application {
         accountField.clear();
         urlField.clear();
         notesField.clear();
+        tagsField.clear();
+        favoriteCheck.setSelected(false);
+        setFormFields(List.of());
+        formIsNote = false;
+        formTotp = "";
+        refreshFormTotp();
         passwordField.clear();
         passwordField.setPromptText(tr("prompt.password"));
         setPasswordVisible(false);
@@ -4361,6 +5507,18 @@ public class MainApp extends Application {
     private boolean persist(List<PasswordEntry> updated) {
         try {
             storage.saveAll(updated);
+            return true;
+        } catch (IOException | RuntimeException e) {
+            AppLog.plain("falha ao gravar o cofre; nenhuma alteração aplicada", e);
+            showError(tr("error.save.failed", String.valueOf(e.getMessage())));
+            return false;
+        }
+    }
+
+    /** Igual a persist(updated), mas gravando também a lixeira. */
+    private boolean persist(List<PasswordEntry> updated, List<PasswordEntry> trash) {
+        try {
+            storage.saveAll(updated, trash);
             return true;
         } catch (IOException | RuntimeException e) {
             AppLog.plain("falha ao gravar o cofre; nenhuma alteração aplicada", e);
@@ -5040,122 +6198,175 @@ public class MainApp extends Application {
      */
     private boolean unlockExistingVault() {
         UnlockThrottle throttle = new UnlockThrottle();
-
         Dialog<ButtonType> dialog = new Dialog<>();
         dialog.setTitle(APP_NAME);
-        dialog.setHeaderText(tr("unlock.header"));
+        dialog.setHeaderText(null);
+        dialog.getDialogPane().getStyleClass().add("unlock-dialog");
         applyTheme(dialog.getDialogPane());
         loadDialogIcon(dialog);
+        UnlockPane view = new UnlockPane(this::tr);
+        dialog.getDialogPane().setContent(view);
 
-        PasswordField field = new PasswordField();
-        field.setPromptText(tr("prompt.master"));
-        Label error = new Label();
-        error.getStyleClass().add("error-label");
-
-        // Saída para quem PERDEU a senha mestre: sem isto, ficaria trancado
-        // para fora do app para sempre. Agenda um reset com carência (ver
-        // VaultReset e confirmScheduleReset).
-        Hyperlink forgot = new Hyperlink(tr("reset.link"));
-        forgot.getStyleClass().add("reset-link");
-        forgot.setOnAction(e -> {
-            ResetChoice choice = confirmScheduleReset();
-            if (choice == ResetChoice.RESET) {
-                Instant when = VaultReset.schedule();
-                showResetScheduled(when);
-                dialog.close(); // não dá para abrir o cofre agora; encerra
-            } else if (choice == ResetChoice.USE_PHRASE && onRecoverWithPhrase()) {
-                dialog.close(); // já destravado pela recuperação
-            }
-        });
-
-        // Segunda saída, bem menos drástica: quem CONFIGUROU uma frase de
-        // recuperação não precisa apagar o cofre pra recuperar o acesso.
-        Hyperlink recover = new Hyperlink(tr("recovery.unlock.link"));
-        recover.getStyleClass().add("reset-link");
-        recover.setOnAction(e -> {
-            if (onRecoverWithPhrase()) {
-                dialog.close(); // já destravado pela recuperação
-            }
-        });
-
-        VBox content = new VBox(10, field, error, new HBox(16, forgot, recover));
-        dialog.getDialogPane().setContent(content);
-
-        ButtonType okType = new ButtonType(tr("button.open"), ButtonBar.ButtonData.OK_DONE);
+        // A cancel button type is required for native X/Escape dismissal.
+        // Its node stays hidden: the only visible primary action is in the view.
         ButtonType cancelType = new ButtonType(tr("button.cancel"), ButtonBar.ButtonData.CANCEL_CLOSE);
-        dialog.getDialogPane().getButtonTypes().addAll(okType, cancelType);
-        Node okButton = dialog.getDialogPane().lookupButton(okType);
-        // Enter na senha dispara "Abrir" (Button.fire() respeita o estado
-        // desabilitado, então não faz nada enquanto a janela está travada).
-        field.setOnAction(e -> ((Button) okButton).fire());
+        dialog.getDialogPane().getButtonTypes().add(cancelType);
+        Node cancelButton = dialog.getDialogPane().lookupButton(cancelType);
+        cancelButton.setVisible(false);
+        cancelButton.setManaged(false);
+        Node buttonBar = dialog.getDialogPane().lookup(".button-bar");
+        if (buttonBar != null) {
+            buttonBar.setVisible(false);
+            buttonBar.setManaged(false);
+        }
+        dialog.setOnCloseRequest(e -> {
+            // Unlock may migrate an old file. Wait for that operation to finish.
+            if (view.isBusy()) {
+                e.consume();
+            }
+        });
+        dialog.getDialogPane().getScene().getWindow().addEventFilter(
+                javafx.stage.WindowEvent.WINDOW_CLOSE_REQUEST, e -> {
+                    if (view.isBusy()) {
+                        e.consume();
+                    }
+                });
+        dialog.getDialogPane().addEventFilter(javafx.scene.input.KeyEvent.KEY_PRESSED, e -> {
+            if (e.getCode() == KeyCode.ESCAPE) {
+                dialog.close();
+                e.consume();
+            }
+        });
+        view.recoveryLink().setOnAction(e -> {
+            if (onRecoverWithPhrase()) {
+                dialog.close();
+            }
+        });
+        view.helpLink().setOnAction(e -> {
+            ResetChoice choice = showUnlockHelp(dialog);
+            if (choice == ResetChoice.USE_PHRASE && onRecoverWithPhrase()) {
+                dialog.close();
+            } else if (choice == ResetChoice.RESET) {
+                ResetChoice confirmation = confirmScheduleReset();
+                if (confirmation == ResetChoice.USE_PHRASE && onRecoverWithPhrase()) {
+                    dialog.close();
+                } else if (confirmation == ResetChoice.RESET) {
+                    Instant when = VaultReset.schedule();
+                    showResetScheduled(when);
+                    dialog.close();
+                }
+            }
+        });
 
-        // Relógio de 1 em 1 segundo, usado só enquanto a janela está travada:
-        // é ele que faz a contagem regressiva andar na tela e devolve o botão
-        // quando o tempo acaba. Criado vazio primeiro porque o Runnable abaixo
-        // precisa referenciá-lo (e ele, o Runnable).
         Timeline countdown = new Timeline();
         countdown.setCycleCount(Animation.INDEFINITE);
-
         Runnable atualizarEstado = () -> {
             long faltando = throttle.remainingBlockSeconds();
             boolean travado = faltando > 0;
-            okButton.setDisable(travado);
-            field.setDisable(travado);
+            view.setThrottled(travado);
             if (travado) {
-                error.setText(tr("error.locked", UnlockThrottle.formatSeconds(faltando)));
+                view.setFeedback(tr("error.locked", UnlockThrottle.formatSeconds(faltando)));
             } else {
                 countdown.stop();
-                // Só mostra o aviso se já houve erro nesta contagem; numa
-                // abertura limpa a janela aparece sem mensagem nenhuma.
                 if (throttle.remainingAttempts() < UnlockThrottle.MAX_ATTEMPTS) {
-                    error.setText(tr("error.master.wrong.attempts", throttle.remainingAttempts()));
+                    view.setFeedback(tr("error.master.wrong.attempts", throttle.remainingAttempts()));
                 }
-                field.requestFocus();
+                view.focusPassword();
             }
         };
         countdown.getKeyFrames().add(new KeyFrame(Duration.seconds(1), e -> atualizarEstado.run()));
-
-        // O app pode estar sendo aberto JÁ dentro de um bloqueio começado numa
-        // execução anterior — por isso o estado é conferido antes de mostrar.
         atualizarEstado.run();
         if (throttle.isBlocked()) {
             countdown.play();
         }
-
-        okButton.addEventFilter(ActionEvent.ACTION, event -> {
-            if (throttle.isBlocked()) {
-                event.consume();
+        view.submitButton().setOnAction(event -> {
+            if (view.isBusy() || throttle.isBlocked()) {
+                atualizarEstado.run();
                 return;
             }
-            char[] typed = field.getText().toCharArray();
-            try {
-                storage = PasswordStorage.unlock(typed);
-                throttle.registerSuccess(); // acertou: zera o histórico de erros
-            } catch (VaultCrypto.WrongPasswordException e) {
-                if (throttle.registerFailure() > 0) {
-                    countdown.playFromStart();
-                }
-                field.clear();
-                atualizarEstado.run();
-                event.consume(); // cancela o clique: a janela continua aberta
-            } catch (PasswordStorage.VaultFileException e) {
-                // Arquivo danificado/ilegível — não é tentativa de senha, então
-                // não conta no limite de tentativas. A janela fica aberta (dá
-                // para usar a frase de recuperação ou fechar o app).
-                AppLog.vault("cofre não pôde ser lido no desbloqueio", e);
-                error.setText(vaultFileErrorText(e));
-                event.consume();
-            } finally {
-                java.util.Arrays.fill(typed, '\0');
+            char[] typed = view.password();
+            if (typed.length == 0) {
+                view.setFeedback(tr("error.master.empty"));
+                view.focusPassword();
+                return;
             }
+            view.setFeedback("");
+            view.setBusy(true);
+            javafx.concurrent.Task<PasswordStorage> task = new javafx.concurrent.Task<>() {
+                @Override
+                protected PasswordStorage call() throws Exception {
+                    try {
+                        return PasswordStorage.unlock(typed);
+                    } finally {
+                        java.util.Arrays.fill(typed, '\0');
+                    }
+                }
+            };
+            task.setOnSucceeded(e -> {
+                storage = task.getValue();
+                throttle.registerSuccess();
+                view.setBusy(false);
+                dialog.close();
+            });
+            task.setOnFailed(e -> {
+                view.setBusy(false);
+                Throwable failure = task.getException();
+                if (failure instanceof VaultCrypto.WrongPasswordException) {
+                    view.clearPassword();
+                    if (throttle.registerFailure() > 0) {
+                        countdown.playFromStart();
+                    }
+                    atualizarEstado.run();
+                } else if (failure instanceof PasswordStorage.VaultFileException fileFailure) {
+                    AppLog.vault("cofre não pôde ser lido no desbloqueio", fileFailure);
+                    view.setFeedback(vaultFileErrorText(fileFailure));
+                    view.focusPassword();
+                } else {
+                    AppLog.vault("falha ao desbloquear o cofre", failure);
+                    view.setFeedback(tr("unlock.error.failed"));
+                    view.focusPassword();
+                }
+            });
+            Thread worker = new Thread(task, "vault-unlock");
+            worker.setDaemon(true);
+            worker.start();
         });
-
-        Optional<ButtonType> result = dialog.showAndWait();
-        countdown.stop(); // nunca deixa o relógio rodando depois da janela fechar
-        // storage != null sozinho já basta: tanto o botão "Abrir" (senha
-        // certa) quanto o link de recuperação (que fecha a janela sem
-        // clicar em nenhum ButtonType) deixam storage pronto quando dão certo.
+        dialog.setOnShown(e -> view.focusPassword());
+        try {
+            dialog.showAndWait();
+        } finally {
+            countdown.stop();
+            view.clearPassword();
+        }
         return storage != null;
+    }
+
+    /** Explain recovery first; resetting still requires the existing confirmation. */
+    private ResetChoice showUnlockHelp(Dialog<?> unlockDialog) {
+        Dialog<ButtonType> help = new Dialog<>();
+        help.initOwner(unlockDialog.getDialogPane().getScene().getWindow());
+        help.setTitle(tr("unlock.help"));
+        help.setHeaderText(tr("unlock.help.title"));
+        applyTheme(help.getDialogPane());
+        loadDialogIcon(help);
+        Label recovery = new Label(tr("unlock.help.recovery"));
+        Label reset = new Label(tr("unlock.help.reset"));
+        for (Label label : new Label[]{recovery, reset}) {
+            label.setWrapText(true);
+            label.setMaxWidth(400);
+        }
+        VBox content = new VBox(16, recovery, reset);
+        content.getStyleClass().add("unlock-help-content");
+        help.getDialogPane().setContent(content);
+        ButtonType phraseType = new ButtonType(tr("unlock.recovery"), ButtonBar.ButtonData.LEFT);
+        ButtonType resetType = new ButtonType(tr("unlock.help.reset.action"), ButtonBar.ButtonData.OTHER);
+        ButtonType backType = new ButtonType(tr("unlock.help.back"), ButtonBar.ButtonData.CANCEL_CLOSE);
+        help.getDialogPane().getButtonTypes().addAll(phraseType, resetType, backType);
+        ButtonType result = help.showAndWait().orElse(backType);
+        if (result == phraseType) {
+            return ResetChoice.USE_PHRASE;
+        }
+        return result == resetType ? ResetChoice.RESET : ResetChoice.CANCEL;
     }
 
     /**

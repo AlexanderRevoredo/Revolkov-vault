@@ -42,7 +42,7 @@ class PasswordStrengthEvaluatorTest {
     @Test
     void geradasPeloAppComOPadraoSaoFortes() {
         PasswordGenerator generator = new PasswordGenerator();
-        for (int i = 0; i < 500; i++) {
+        for (int i = 0; i < 5000; i++) {
             String p = generator.generate(14, true, true, true, true);
             Level level = evaluator.evaluate(p).level();
             assertTrue(level.compareTo(Level.STRONG) >= 0, p + " -> " + level);

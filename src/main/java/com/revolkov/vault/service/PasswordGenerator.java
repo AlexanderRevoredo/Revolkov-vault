@@ -54,6 +54,24 @@ public class PasswordGenerator {
         }
         String pool = String.join("", groups);
 
+        // Sorteio puro às vezes cai em trechos que o medidor de força conta
+        // como padrão ("111", "hg", "VW"): 14 caracteres com azar saíam
+        // "Razoável" logo depois de o app gerar. Sorteia de novo (até 20
+        // vezes) enquanto os padrões custarem mais de 15% do máximo — o que
+        // tira só uma fração mínima das senhas possíveis.
+        String candidate = draw(groups, pool, length);
+        // Só com letras no conjunto: num PIN (só dígitos) "repetidos/vizinhos"
+        // são comuns demais e descartá-los encolheria as combinações possíveis.
+        for (int attempt = 1; attempt < 20 && pool.length() >= 26
+                && STRENGTH.estimateBits(candidate) < 0.85 * STRENGTH.maxBits(candidate); attempt++) {
+            candidate = draw(groups, pool, length);
+        }
+        return candidate;
+    }
+
+    private static final PasswordStrengthEvaluator STRENGTH = new PasswordStrengthEvaluator();
+
+    private String draw(List<String> groups, String pool, int length) {
         char[] password = new char[length];
         // Um de cada grupo marcado...
         for (int i = 0; i < groups.size(); i++) {

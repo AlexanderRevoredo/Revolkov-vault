@@ -1030,3 +1030,196 @@
 .attention-subgroup { -fx-text-fill: #8a94a6; -fx-font-size: 12px; -fx-padding: 6px 0 0 0; }
 
 .detail-dates { -fx-text-fill: #6f7a8d; -fx-font-size: 11.5px; -fx-padding: 2px 0 0 2px; }
+
+/* --- Desbloqueio: conteúdo compacto, mantendo a barra nativa da janela. --- */
+.dialog-pane.unlock-dialog {
+    -fx-background-color: #101725;
+    -fx-padding: 0;
+}
+.unlock-dialog > .content { -fx-padding: 0; }
+.unlock-dialog > .button-bar {
+    -fx-padding: 0;
+    -fx-min-height: 0;
+    -fx-pref-height: 0;
+    -fx-max-height: 0;
+    -fx-opacity: 0;
+}
+.unlock-dialog .unlock-content {
+    -fx-padding: 28px 32px;
+    -fx-pref-width: 464px;
+    -fx-alignment: top-center;
+}
+.unlock-dialog .unlock-title {
+    -fx-text-fill: #f4f7fb;
+    -fx-font-size: 24px;
+    -fx-font-weight: 600;
+    -fx-alignment: center;
+    -fx-text-alignment: center;
+}
+.unlock-dialog .unlock-subtitle {
+    -fx-text-fill: #b2bed0;
+    -fx-font-size: 14px;
+    -fx-alignment: center;
+    -fx-text-alignment: center;
+}
+.unlock-dialog .unlock-field-label {
+    -fx-text-fill: #d7e0ed;
+    -fx-font-size: 14px;
+    -fx-font-weight: 600;
+}
+.unlock-dialog .unlock-password-row {
+    -fx-background-color: #151f30;
+    -fx-border-color: #63748d;
+    -fx-border-width: 1px;
+    -fx-border-radius: 8px;
+    -fx-background-radius: 8px;
+    -fx-min-height: 44px;
+    -fx-alignment: center-left;
+}
+.unlock-dialog .unlock-password-row:focused {
+    -fx-border-color: #65b9ff;
+    -fx-effect: dropshadow(gaussian, rgba(101, 185, 255, 0.22), 5, 0.2, 0, 0);
+}
+.unlock-dialog .unlock-password-input,
+.unlock-dialog .unlock-password-input:focused {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-border-color: transparent;
+    -fx-border-width: 0;
+    -fx-padding: 10px 12px;
+    -fx-text-fill: #f4f7fb;
+    -fx-prompt-text-fill: #a1aec1;
+    -fx-font-size: 15px;
+    -fx-highlight-fill: #1763bd;
+    -fx-highlight-text-fill: #ffffff;
+    -fx-min-height: 42px;
+}
+.unlock-dialog .unlock-eye {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+    -fx-border-width: 1px;
+    -fx-background-radius: 6px;
+    -fx-border-radius: 6px;
+    -fx-min-width: 40px;
+    -fx-pref-width: 40px;
+    -fx-min-height: 38px;
+    -fx-pref-height: 38px;
+    -fx-padding: 0;
+    -fx-alignment: center;
+    -fx-text-fill: #b2bed0;
+    -fx-cursor: hand;
+}
+.unlock-dialog .unlock-eye:hover { -fx-background-color: #26334a; }
+.unlock-dialog .unlock-eye:focused { -fx-border-color: #65b9ff; }
+.unlock-dialog .unlock-eye .app-icon { -fx-stroke: #b2bed0; }
+.unlock-dialog .unlock-eye:hover .app-icon { -fx-stroke: #f4f7fb; }
+.unlock-dialog .unlock-submit {
+    -fx-background-color: #1763bd;
+    -fx-text-fill: #ffffff;
+    -fx-font-size: 15px;
+    -fx-font-weight: 600;
+    -fx-min-height: 44px;
+    -fx-padding: 10px 16px;
+    -fx-background-radius: 8px;
+    -fx-border-radius: 8px;
+    -fx-border-width: 2px;
+    -fx-border-color: transparent;
+}
+.unlock-dialog .unlock-submit:hover { -fx-background-color: #1b6bcc; }
+.unlock-dialog .unlock-submit:pressed { -fx-background-color: #1254a5; }
+.unlock-dialog .unlock-submit:focused { -fx-border-color: #b5dcff; }
+.unlock-dialog .unlock-submit:disabled {
+    -fx-background-color: #263b56;
+    -fx-text-fill: #b2bed0;
+    -fx-opacity: 1;
+}
+.unlock-dialog .unlock-recovery-link,
+.unlock-dialog .unlock-help-link {
+    -fx-font-size: 14px;
+    -fx-font-weight: normal;
+    -fx-padding: 7px 10px;
+    -fx-border-width: 1px;
+    -fx-border-color: transparent;
+    -fx-border-radius: 5px;
+    -fx-background-color: transparent;
+    -fx-background-radius: 5px;
+    -fx-underline: false;
+}
+.unlock-dialog .unlock-recovery-link,
+.unlock-dialog .unlock-recovery-link:visited { -fx-text-fill: #79c3ff; }
+.unlock-dialog .unlock-help-link,
+.unlock-dialog .unlock-help-link:visited { -fx-text-fill: #b2bed0; }
+.unlock-dialog .unlock-recovery-link:hover,
+.unlock-dialog .unlock-help-link:hover {
+    -fx-background-color: #1b293f;
+    -fx-underline: true;
+}
+.unlock-dialog .unlock-recovery-link:focused,
+.unlock-dialog .unlock-help-link:focused { -fx-border-color: #65b9ff; }
+.unlock-dialog .unlock-feedback {
+    -fx-text-fill: #ff9b9b;
+    -fx-font-size: 13px;
+    -fx-min-height: 32px;
+    -fx-alignment: top-left;
+}
+.unlock-help-content {
+    -fx-padding: 12px 8px 8px 8px;
+    -fx-pref-width: 420px;
+}
+.unlock-help-content .label {
+    -fx-text-fill: #d7e0ed;
+    -fx-font-size: 14px;
+}
+.unlock-help-content .field-help { -fx-text-fill: #b2bed0; }
+
+/* --- Histórico de senhas no painel de detalhes --- */
+.history-card { -fx-padding: 8px 12px; }
+.history-row { -fx-padding: 6px 0 6px 22px; }
+.history-actions { -fx-padding: 8px 0 4px 22px; }
+.history-card > .field-help { -fx-padding: 0 0 4px 22px; }
+
+/* --- Lixeira --- */
+.trash-row { -fx-padding: 10px 0; }
+
+/* --- Favoritas e etiquetas --- */
+.app-icon-star-on { -fx-fill: #ffc94d; -fx-stroke: #ffc94d; -fx-stroke-width: 1.4; -fx-stroke-line-join: round; }
+.tag-chip {
+    -fx-background-color: #1a2740; -fx-background-radius: 10px;
+    -fx-border-color: #2a3c5c; -fx-border-radius: 10px; -fx-border-width: 1px;
+    -fx-text-fill: #b9dfff; -fx-font-size: 11.5px; -fx-padding: 1px 8px; -fx-cursor: hand;
+}
+.tag-chip:hover { -fx-background-color: #22344f; }
+.tag-chip:focused { -fx-border-color: #3aa8ff; }
+.filter-combo { -fx-font-size: 12.5px; }
+
+/* --- Campos personalizados --- */
+.custom-field-row { -fx-padding: 0; }
+.custom-fields-card { }
+.custom-fields-title { -fx-text-fill: #e8ecf1; -fx-font-size: 13px; -fx-font-weight: bold; -fx-padding: 0 0 4px 0; }
+
+/* --- Códigos 2FA --- */
+.totp-code {
+    -fx-text-fill: #e8ecf1; -fx-font-size: 17px; -fx-font-weight: bold;
+    -fx-font-family: "Consolas", "Courier New", monospace;
+}
+.totp-left { -fx-text-fill: #8a94a6; -fx-font-size: 12px; }
+.totp-left-ending { -fx-text-fill: #ffb347; }
+.totp-bar > .bar { -fx-background-color: #3aa8ff; -fx-background-insets: 0; -fx-padding: 2px; }
+.totp-bar > .track { -fx-background-color: #24304a; -fx-background-insets: 0; }
+.totp-preview { -fx-text-fill: #4ade80; -fx-font-size: 13px; }
+.totp-preview-error { -fx-text-fill: #ff8c42; }
+
+/* --- Notas seguras --- */
+.monogram-note { -fx-background-color: #4b5a78; -fx-alignment: center; }
+.app-icon-on-avatar { -fx-fill: transparent; -fx-stroke: #ffffff; -fx-stroke-width: 1.8; -fx-stroke-line-cap: round; -fx-stroke-line-join: round; }
+.type-bar { -fx-padding: 4px 0 8px 0; }
+.type-toggle {
+    -fx-background-color: #131a2a; -fx-text-fill: #b2bed0;
+    -fx-border-color: #24304a; -fx-border-width: 1px; -fx-padding: 6px 14px; -fx-cursor: hand;
+    -fx-background-radius: 0; -fx-border-radius: 0;
+}
+.type-toggle-left { -fx-background-radius: 6px 0 0 6px; -fx-border-radius: 6px 0 0 6px; }
+.type-toggle-right { -fx-background-radius: 0 6px 6px 0; -fx-border-radius: 0 6px 6px 0; }
+.type-toggle:selected { -fx-background-color: #1d4f80; -fx-text-fill: #ffffff; -fx-border-color: #3aa8ff; }
+.type-toggle:focused { -fx-border-color: #3aa8ff; }
+.note-card { }

@@ -1,5 +1,6 @@
 package com.revolkov.vault.service;
 
+import com.revolkov.vault.model.CustomField;
 import com.revolkov.vault.model.PasswordEntry;
 
 import java.util.ArrayList;
@@ -23,7 +24,7 @@ import java.util.Map;
 public final class VaultImporter {
 
     /** Campos do REVOLKOV VAULT que um CSV pode alimentar. */
-    public enum Field { SERVICE, ACCOUNT, PASSWORD, URL, NOTES, TOTP, FOLDER }
+    public enum Field { SERVICE, ACCOUNT, PASSWORD, URL, NOTES, TOTP, FOLDER, FIELDS, TYPE }
 
     /**
      * Um formato de origem conhecido. {@code aliases} liga cada campo a nomes
@@ -62,7 +63,9 @@ public final class VaultImporter {
                     Field.URL, List.of("login_uri"),
                     Field.NOTES, List.of("notes"),
                     Field.TOTP, List.of("login_totp"),
-                    Field.FOLDER, List.of("folder"))),
+                    Field.FOLDER, List.of("folder"),
+                    Field.FIELDS, List.of("fields"),
+                    Field.TYPE, List.of("type"))),
             new Preset("keepassxc", "KeePassXC", Map.of(
                     Field.SERVICE, List.of("Title"),
                     Field.ACCOUNT, List.of("Username"),
@@ -163,12 +166,23 @@ public final class VaultImporter {
      *
      * Regras:
      *   - linha sem senha é ignorada (contada em skippedNoPassword);
+     *   - a senha não é aparada (espaços nas pontas são preservados);
      *   - serviço vazio vira o host da URL (ou "Importado" se não houver URL);
      *   - conta vazia tenta a 2ª coluna de ACCOUNT do preset (ex.: email);
      *   - TOTP e pasta, quando existem, entram nas notas.
      */
     public static Result build(List<List<String>> dataRows, Map<Field, Integer> mapping,
                                List<String> accountFallbackAliases, List<String> headers) {
+        return build(dataRows, mapping, accountFallbackAliases, headers, false);
+    }
+
+    /**
+     * @param totpField true = um código 2FA válido vai para o campo próprio da
+     *                  credencial (recurso ligado); false, ou código que não dá
+     *                  para ler, = entra nas notas como "TOTP: ..." (como antes).
+     */
+    public static Result build(List<List<String>> dataRows, Map<Field, Integer> mapping,
+                               List<String> accountFallbackAliases, List<String> headers, boolean totpField) {
         List<PasswordEntry> out = new ArrayList<>();
         int skipped = 0;
 
@@ -185,8 +199,26 @@ public final class VaultImporter {
         }
 
         for (List<String> row : dataRows) {
-            String password = cell(row, mapping.get(Field.PASSWORD));
-            if (password.isEmpty()) {
+            // A senha entra EXATAMENTE como veio: espaço no começo ou no fim
+            // faz parte dela (cortar trocaria a senha sem avisar). Só uma
+            // célula vazia ou só com espaços conta como "sem senha".
+            String password = rawCell(row, mapping.get(Field.PASSWORD));
+            // Nota segura do Bitwarden (type = note): entra como nota, sem senha.
+            if ("note".equalsIgnoreCase(cell(row, mapping.get(Field.TYPE)))) {
+                String title = cell(row, mapping.get(Field.SERVICE));
+                String folderName = cell(row, mapping.get(Field.FOLDER));
+                title = title.isEmpty() ? "Nota" : title;
+                if (!folderName.isEmpty()) {
+                    title = folderName + " / " + title;
+                }
+                List<String> noteTags = new ArrayList<>();
+                List<CustomField> noteFields = parseFieldsCell(rawCell(row, mapping.get(Field.FIELDS)), noteTags);
+                out.add(PasswordEntry.note(title.trim(), cell(row, mapping.get(Field.NOTES)))
+                        .withTags(noteTags)
+                        .withFields(noteFields));
+                continue;
+            }
+            if (password.isBlank()) {
                 skipped++;
                 continue;
             }
@@ -210,6 +242,15 @@ public final class VaultImporter {
                 service = folder + " / " + service;
             }
 
+            String totpUri = "";
+            if (totpField && !totp.isEmpty()) {
+                try {
+                    totpUri = Totp.parse(totp).toUri();
+                    totp = "";
+                } catch (Totp.InvalidTotpException ignored) {
+                    // não deu para ler: fica nas notas, sem perder nada
+                }
+            }
             StringBuilder n = new StringBuilder(notes);
             if (!totp.isEmpty()) {
                 if (n.length() > 0) {
@@ -219,15 +260,60 @@ public final class VaultImporter {
             }
 
             int length = Math.max(4, Math.min(64, password.length()));
+            List<String> tags = new ArrayList<>();
+            List<CustomField> fields = parseFieldsCell(rawCell(row, mapping.get(Field.FIELDS)), tags);
             out.add(new PasswordEntry(
                     service.trim(), account.trim(), password,
                     url.trim(), n.toString().strip(),
-                    true, true, true, true, length));
+                    true, true, true, true, length)
+                    .withTags(tags)
+                    .withFields(fields)
+                    .withTotp(totpUri));
         }
         return new Result(out, dataRows.size(), skipped);
     }
 
     // ------------------------------------------------------------------
+
+    /**
+     * A coluna "fields" do Bitwarden: um "nome: valor" por linha. A linha
+     * "tags: a, b" (que a exportação deste app escreve) vira etiquetas; as
+     * outras, campos personalizados. O CSV não diz quais eram ocultos, então
+     * todos entram OCULTOS — melhor a pessoa desocultar um número de cliente
+     * do que deixar um PIN à mostra.
+     */
+    static List<CustomField> parseFieldsCell(String cell, List<String> tagsOut) {
+        List<CustomField> out = new ArrayList<>();
+        if (cell == null || cell.isBlank()) {
+            return out;
+        }
+        for (String line : cell.split("\r?\n")) {
+            if (line.isBlank()) {
+                continue;
+            }
+            int sep = line.indexOf(": ");
+            int skip = 2;
+            if (sep < 0) {
+                sep = line.indexOf(':');
+                skip = 1;
+            }
+            String name = sep < 0 ? "" : line.substring(0, sep).strip();
+            String value = sep < 0 ? line : line.substring(sep + skip);
+            if (name.equalsIgnoreCase(CsvExporter.TAGS_FIELD)) {
+                tagsOut.addAll(List.of(value.split(",")));
+                continue;
+            }
+            out.add(new CustomField(name, value, true));
+        }
+        return out;
+    }
+
+    private static String rawCell(List<String> row, Integer idx) {
+        if (idx == null || idx < 0 || idx >= row.size()) {
+            return "";
+        }
+        return row.get(idx) == null ? "" : row.get(idx);
+    }
 
     private static String cell(List<String> row, Integer idx) {
         if (idx == null || idx < 0 || idx >= row.size()) {

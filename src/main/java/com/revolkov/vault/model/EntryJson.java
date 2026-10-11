@@ -1,6 +1,8 @@
 package com.revolkov.vault.model;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -66,6 +68,67 @@ final class EntryJson {
         p.skipWs();
         if (!p.atEnd()) {
             throw p.error("conteúdo depois do fim do objeto");
+        }
+        return out;
+    }
+
+    /**
+     * Lê uma lista de objetos planos, ex.: o campo "history". Qualquer outro
+     * tipo de item é recusado.
+     */
+    static List<Map<String, Object>> parseObjectArray(String text) {
+        Parser p = new Parser(text);
+        p.skipWs();
+        p.expect('[');
+        List<Map<String, Object>> out = new ArrayList<>();
+        p.skipWs();
+        if (p.peek() == ']') {
+            p.i++;
+        } else {
+            while (true) {
+                p.skipWs();
+                out.add(p.object());
+                p.skipWs();
+                if (p.peek() == ',') {
+                    p.i++;
+                } else {
+                    p.expect(']');
+                    break;
+                }
+            }
+        }
+        p.skipWs();
+        if (!p.atEnd()) {
+            throw p.error("conteúdo depois do fim da lista");
+        }
+        return out;
+    }
+
+    /** Lê uma lista de textos, ex.: o campo "tags". Qualquer outro tipo de item é recusado. */
+    static List<String> parseStringArray(String text) {
+        Parser p = new Parser(text);
+        p.skipWs();
+        p.expect('[');
+        List<String> out = new ArrayList<>();
+        p.skipWs();
+        if (p.peek() == ']') {
+            p.i++;
+        } else {
+            while (true) {
+                p.skipWs();
+                out.add(p.string());
+                p.skipWs();
+                if (p.peek() == ',') {
+                    p.i++;
+                } else {
+                    p.expect(']');
+                    break;
+                }
+            }
+        }
+        p.skipWs();
+        if (!p.atEnd()) {
+            throw p.error("conteúdo depois do fim da lista");
         }
         return out;
     }

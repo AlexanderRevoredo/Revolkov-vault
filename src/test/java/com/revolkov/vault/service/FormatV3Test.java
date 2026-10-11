@@ -57,17 +57,17 @@ class FormatV3Test extends VaultTestSupport {
         String line = "{\"v\":3,\"id\":\"" + id + "\",\"service\":\"S\",\"account\":\"a\",\"password\":\"p\","
                 + "\"url\":\"\",\"notes\":\"\",\"upper\":true,\"lower\":true,\"numbers\":true,\"symbols\":false,"
                 + "\"length\":12,\"created\":5,\"updated\":6,"
-                + "\"history\":[{\"password\":\"antiga\",\"at\":4},{\"password\":\"x]}\\\"\",\"at\":3}],"
+                + "\"attachments\":[{\"name\":\"antiga\",\"at\":4},{\"name\":\"x]}\\\"\",\"at\":3}],"
                 + "\"tags\":[\"trabalho\"],\"favorite\":true,\"futuro\":null}";
         PasswordEntry e = PasswordEntry.fromJsonLine(line);
         String out = e.toJsonLine();
-        assertTrue(out.contains("\"history\":[{\"password\":\"antiga\",\"at\":4},{\"password\":\"x]}\\\"\",\"at\":3}]"), out);
+        assertTrue(out.contains("\"attachments\":[{\"name\":\"antiga\",\"at\":4},{\"name\":\"x]}\\\"\",\"at\":3}]"), out);
         assertTrue(out.contains("\"tags\":[\"trabalho\"]"), out);
         assertTrue(out.contains("\"favorite\":true"), out);
         assertTrue(out.contains("\"futuro\":null"), out);
         // E sobrevivem a uma EDIÇÃO feita por esta versão.
         PasswordEntry edited = new PasswordEntry("S", "a", "nova", true, true, true, false, 12).editedFrom(e, 9);
-        assertTrue(edited.toJsonLine().contains("\"history\":["));
+        assertTrue(edited.toJsonLine().contains("\"attachments\":["));
         assertEquals(id, edited.getId());
         assertEquals(5, edited.getCreatedAt());
         assertEquals(9, edited.getUpdatedAt());

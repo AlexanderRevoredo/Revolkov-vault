@@ -174,6 +174,11 @@ public class PasswordStrengthEvaluator {
         return total;
     }
 
+    /** O máximo que esta senha valeria sem nenhum padrão: tamanho × log2(conjunto). */
+    double maxBits(String password) {
+        return password.length() * log2(poolSize(password));
+    }
+
     private static void mark(boolean[] covered, Double[] spanBits, int start, int len, double bits) {
         for (int k = start; k < start + len; k++) covered[k] = true;
         spanBits[start] = bits;
