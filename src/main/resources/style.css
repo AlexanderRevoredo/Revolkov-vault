@@ -1223,3 +1223,16 @@
 .type-toggle:selected { -fx-background-color: #1d4f80; -fx-text-fill: #ffffff; -fx-border-color: #3aa8ff; }
 .type-toggle:focused { -fx-border-color: #3aa8ff; }
 .note-card { }
+
+/* --- Ícones da navegação e do formulário (desenhados, ver AppIcons) --- */
+.app-icon-nav { -fx-fill: transparent; -fx-stroke: #b2bed0; -fx-stroke-width: 1.8; -fx-stroke-line-cap: round; -fx-stroke-line-join: round; }
+.nav-item:hover .app-icon-nav { -fx-stroke: #e8ecf1; }
+.nav-item:active .app-icon-nav { -fx-stroke: #ffffff; }
+.nav-lock .app-icon-nav { -fx-stroke: #d7dce3; }
+.app-icon-eye { -fx-fill: transparent; -fx-stroke: #8fd0ff; -fx-stroke-width: 1.8; -fx-stroke-line-cap: round; -fx-stroke-line-join: round; }
+.app-icon-warning { -fx-fill: transparent; -fx-stroke: #ff8c42; -fx-stroke-width: 2; -fx-stroke-line-cap: round; -fx-stroke-line-join: round; }
+.trash-when { -fx-text-fill: #8a94a6; -fx-font-size: 11.5px; }
+
+/* --- Contraste mínimo 4,5:1 (WCAG AA) nos textos secundários --- */
+.empty-hint, .reset-link, .reset-link:visited { -fx-text-fill: #8a94a6; }
+.detail-dates, .detail-value-placeholder { -fx-text-fill: #8a94a6; }

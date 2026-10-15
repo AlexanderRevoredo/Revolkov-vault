@@ -36,7 +36,8 @@ public final class VaultLock implements AutoCloseable {
     /**
      * Tenta pegar a trava da pasta. Devolve null se outra instância já a
      * tem. IOException = não deu nem para criar o arquivo de trava (pasta
-     * sem permissão, por exemplo) — quem chama decide se segue sem trava.
+     * sem permissão, por exemplo) — o app então NÃO abre (ver
+     * MainApp.acquireInstanceLock): sem trava não há proteção.
      */
     public static VaultLock tryAcquire(Path vaultDir) throws IOException {
         Files.createDirectories(vaultDir);

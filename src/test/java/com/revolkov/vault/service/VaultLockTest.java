@@ -4,12 +4,14 @@ import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -69,5 +71,17 @@ class VaultLockTest extends VaultTestSupport {
             storage.saveAll(someEntries(2));
             assertSameEntries(someEntries(2), PasswordStorage.unlock("x".toCharArray()).loadAll());
         }
+    }
+
+    /**
+     * Sem conseguir criar o arquivo de trava, tryAcquire FALHA (exceção) em
+     * vez de devolver uma "trava" vazia — é isso que faz o app recusar abrir
+     * sem proteção, em vez de seguir como se estivesse tudo bem.
+     */
+    @Test
+    void semConseguirCriarATravaFalhaEmVezDeSeguir() throws Exception {
+        Path notAFolder = vaultDir.resolveSibling(vaultDir.getFileName() + "-arquivo");
+        Files.writeString(notAFolder, "não é uma pasta");
+        assertThrows(IOException.class, () -> VaultLock.tryAcquire(notAFolder));
     }
 }

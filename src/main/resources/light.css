@@ -323,3 +323,16 @@
 .type-toggle:selected { -fx-background-color: #125c93; -fx-text-fill: #ffffff; -fx-border-color: #125c93; }
 .type-toggle:focused { -fx-border-color: #125c93; }
 .note-card { }
+
+/* --- Ícones da navegação e do formulário --- */
+.app-icon-nav { -fx-stroke: #3a4657; }
+.nav-item:hover .app-icon-nav { -fx-stroke: #0f1828; }
+.nav-item:active .app-icon-nav { -fx-stroke: #ffffff; }
+.nav-lock .app-icon-nav { -fx-stroke: #0f1828; }
+.app-icon-eye { -fx-stroke: #125c93; }
+.app-icon-warning { -fx-stroke: #b5480f; }
+.trash-when { -fx-text-fill: #5a6575; }
+
+/* --- Contraste mínimo 4,5:1 (WCAG AA) --- */
+.error-label { -fx-text-fill: #b42318; }
+.detail-dates, .detail-value-placeholder { -fx-text-fill: #5a6575; }

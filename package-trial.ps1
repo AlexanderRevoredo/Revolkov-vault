@@ -1,5 +1,5 @@
-param(
-    [string]$Version = "1.6.1",
+﻿param(
+    [string]$Version = "",
     [int]$WindowHours = 48,
     [int]$BackstopDays = 7
 )
@@ -16,6 +16,23 @@ param(
 
 $ErrorActionPreference = "Stop"
 $projectRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
+
+# --- Versao: vem do pom.xml (unica fonte), salvo se passada com -Version ---
+$pomVersion = ([xml](Get-Content (Join-Path $projectRoot "pom.xml") -Raw -Encoding UTF8)).project.version
+if (-not $Version) { $Version = $pomVersion }
+if ($Version -notmatch '^\d{1,3}\.\d{1,3}\.\d{1,5}$') {
+    throw "Versao '$Version' invalida: o instalador do Windows so aceita x.y.z numerico."
+}
+# O app compilado precisa ser desta versao (senao o instalador diria uma
+# versao e o app mostraria outra). Rode "mvn clean package" antes.
+$builtVersionFile = Join-Path $projectRoot "target\classes\app-version.properties"
+$builtVersion = if (Test-Path $builtVersionFile) {
+    ((Get-Content $builtVersionFile | Where-Object { $_ -match '^version=' }) -replace '^version=', '').Trim()
+} else { "" }
+if ($builtVersion -ne $Version) {
+    throw "target\classes e da versao '$builtVersion', mas o instalador seria '$Version'. Rode: mvn clean package"
+}
+Write-Host "Versao do instalador: $Version"
 $jdkBin = "C:\Program Files\Java\jdk-21\bin"
 $wixBin = "C:\Program Files (x86)\WiX Toolset v3.14\bin"
 $classes = Join-Path $projectRoot "target\classes"
@@ -25,18 +42,23 @@ $trialStage = Join-Path $projectRoot "target\trial-stage"
 $dist = Join-Path $projectRoot "dist"
 $resources = Join-Path $projectRoot "packaging-resources"
 $dialogBmp = Join-Path $resources "installer-dialog.bmp"
-$bcJar = Get-ChildItem (Join-Path $projectRoot "target\deps") -Filter "bcprov-jdk18on-*.jar" -ErrorAction SilentlyContinue | Select-Object -First 1
+$depsDir = Join-Path $projectRoot "target\deps"
+# Gerados por "mvn clean package" (maven-dependency-plugin): JavaFX + Bouncy Castle.
+$depJars = @(Get-ChildItem $depsDir -Filter "*.jar" -ErrorAction SilentlyContinue)
+$bcJar = $depJars | Where-Object { $_.Name -like "bcprov-jdk18on-*.jar" } | Select-Object -First 1
+$fxJar = $depJars | Where-Object { $_.Name -like "javafx-graphics-*-win.jar" } | Select-Object -First 1
 
 if (-not (Test-Path $classes)) { throw "Compile o projeto antes de gerar o instalador." }
 if (-not (Test-Path $wixBin)) { throw "WiX Toolset 3.14 nao encontrado." }
 if (-not (Test-Path $dialogBmp)) { throw "Arte do instalador nao encontrada (installer-dialog.bmp)." }
-if (-not $bcJar) { throw "bcprov-jdk18on nao encontrado em target\deps." }
+if (-not $bcJar -or -not $fxJar) { throw "Dependencias ausentes em target\deps (Bouncy Castle e JavaFX). Rode: mvn clean package" }
 
 $env:PATH = "$wixBin;$env:PATH"
 $env:REVOLKOV_DIALOG_BMP = $dialogBmp
 
 if (Test-Path $temp) { Remove-Item -Recurse -Force $temp }
 if (Test-Path $trialStage) { Remove-Item -Recurse -Force $trialStage }
+if (Test-Path $inputDir) { Remove-Item -Recurse -Force $inputDir }
 New-Item -ItemType Directory -Force -Path $inputDir, $dist, $trialStage | Out-Null
 
 # --- trial.properties: instante absoluto (backstop) + janela em horas ---
@@ -58,8 +80,10 @@ if ($LASTEXITCODE -ne 0) { throw "Falha ao criar o JAR do aplicativo." }
 & (Join-Path $jdkBin "jar.exe") --update --file (Join-Path $inputDir "revolkov-vault.jar") -C $trialStage "trial.properties"
 if ($LASTEXITCODE -ne 0) { throw "Falha ao embutir trial.properties no JAR." }
 
-Copy-Item $bcJar.FullName -Destination $inputDir -Force
-Write-Host "Dependencia empacotada: $($bcJar.Name)"
+foreach ($jar in $depJars) {
+    Copy-Item $jar.FullName -Destination $inputDir -Force
+    Write-Host "Dependencia empacotada: $($jar.Name)"
+}
 
 & (Join-Path $jdkBin "jpackage.exe") --type exe --name "REVOLKOV VAULT (teste 48h)" --app-version $Version --vendor "Revolkov" --description "Cofre local de credenciais - versao de avaliacao" --input $inputDir --main-jar "revolkov-vault.jar" --main-class com.revolkov.vault.Launcher --icon (Join-Path $classes "icons\revolkov.ico") --resource-dir $resources --temp $temp --dest $dist --win-menu --win-shortcut --win-dir-chooser --win-upgrade-uuid "B7E2D5A9-3C41-4F8E-9A6D-1E7C4B2F8D30"
 if ($LASTEXITCODE -ne 0) { throw "Falha ao gerar o instalador de avaliacao." }

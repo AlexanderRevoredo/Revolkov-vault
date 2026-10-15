@@ -8,7 +8,13 @@
          É assim que outros projetos (ou o próprio jpackage) identificam este .jar. -->
     <groupId>com.revolkov.vault</groupId>
     <artifactId>password-manager</artifactId>
-    <version>1.0-SNAPSHOT</version>
+    <!-- ÚNICA fonte da versão do produto. O app a lê de app-version.properties
+         (gerado a partir daqui, ver <resources> abaixo) e os scripts de
+         empacotamento (package-installer.ps1 / package-trial.ps1) a leem deste
+         arquivo. Formato x.y.z só com números: é o que o instalador do Windows
+         (jpackage/MSI) aceita — e cada instalador novo precisa de um número
+         MAIOR que o anterior, ou o Windows ignora a atualização. -->
+    <version>1.8.0</version>
 
     <!-- "Variáveis" reutilizadas mais abaixo no arquivo (com ${nome}). Manter a
          versão do JavaFX aqui, numa única linha, evita ter que trocar o número
@@ -65,6 +71,19 @@
          como rodar um app JavaFX corretamente (coisa que "mvn exec:java"
          sozinho não faria bem, por causa de como o JavaFX se inicializa). -->
     <build>
+        <!-- Recursos copiados como estão, mais UM arquivo com ${project.version}
+             substituído: app-version.properties. A substituição fica restrita a
+             essa pasta para não mexer nos textos e imagens do app. -->
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+                <filtering>false</filtering>
+            </resource>
+            <resource>
+                <directory>src/main/resources-filtered</directory>
+                <filtering>true</filtering>
+            </resource>
+        </resources>
         <plugins>
             <plugin>
                 <groupId>org.openjfx</groupId>
@@ -77,6 +96,28 @@
                          comentário em Launcher.java para entender o motivo. -->
                     <mainClass>com.revolkov.vault.MainApp</mainClass>
                 </configuration>
+            </plugin>
+            <!-- "mvn package" copia para target/deps os .jar de que o app precisa
+                 para rodar (JavaFX das duas variantes e Bouncy Castle; nunca os de
+                 teste). Os scripts de empacotamento levam TODOS para o instalador:
+                 sem os do JavaFX, o app instalado nem abre. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-dependency-plugin</artifactId>
+                <version>3.8.1</version>
+                <executions>
+                    <execution>
+                        <id>copy-runtime-deps</id>
+                        <phase>package</phase>
+                        <goals>
+                            <goal>copy-dependencies</goal>
+                        </goals>
+                        <configuration>
+                            <outputDirectory>${project.build.directory}/deps</outputDirectory>
+                            <includeScope>runtime</includeScope>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
             <!-- Roda os testes JUnit 5. vault.dir aponta para uma pasta
                  descartável dentro de target/: mesmo um teste que esquecesse

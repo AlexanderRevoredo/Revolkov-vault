@@ -46,6 +46,26 @@ public final class AppIcons {
     public static final String STAR =
             "M12 3.6l2.6 5.3l5.8 0.85l-4.2 4.1l1 5.8L12 16.9l-5.2 2.75l1 -5.8l-4.2 -4.1l5.8 -0.85z";
 
+    // --- Navegação ---
+    /** Cofre (porta com fechadura redonda): Meu cofre. */
+    public static final String VAULT = "M5 4h14a1 1 0 0 1 1 1v13a1 1 0 0 1 -1 1H5a1 1 0 0 1 -1 -1V5a1 1 0 0 1 1 -1z"
+            + "M12 8.5a3 3 0 1 0 0 6a3 3 0 1 0 0 -6z M12 11.5h0.01 M7 19v1.5 M17 19v1.5";
+    /** Escudo: Segurança. */
+    public static final String SHIELD = "M12 3l7.5 3v5.5c0 4.6 -3.2 8 -7.5 9.5c-4.3 -1.5 -7.5 -4.9 -7.5 -9.5V6z M9 12l2 2 4 -4";
+    /** Caixa de arquivo: Backups. */
+    public static final String ARCHIVE = "M3.5 5h17v4h-17z M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1 -1V9 M10 13h4";
+    /** Lixeira. */
+    public static final String TRASH = "M4 7h16 M9.5 7V4.5h5V7 M6.5 7l1 13h9l1 -13 M10 11v5.5 M14 11v5.5";
+    /** Engrenagem simples: Configurações. */
+    public static final String GEAR = "M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0 -6z M12 2.8v3 M12 18.2v3 M2.8 12h3 M18.2 12h3"
+            + "M5.5 5.5l2.1 2.1 M16.4 16.4l2.1 2.1 M5.5 18.5l2.1 -2.1 M16.4 7.6l2.1 -2.1";
+    /** Círculo com "?": Ajuda. */
+    public static final String HELP = "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0 -18z"
+            + "M9.6 9.4a2.5 2.5 0 1 1 3.4 2.4c-0.6 0.3 -1 0.8 -1 1.5v0.4 M12 16.8h0.01";
+    /** Cadeado: bloquear. */
+    public static final String LOCK = "M6 11h12a1 1 0 0 1 1 1v8a1 1 0 0 1 -1 1H6a1 1 0 0 1 -1 -1v-8a1 1 0 0 1 1 -1z"
+            + "M8 11V7.5a4 4 0 0 1 8 0V11 M12 15v2.2";
+
     /** Folha com linhas de texto: nota segura. */
     public static final String NOTE = "M6 3h12a1 1 0 0 1 1 1v16a1 1 0 0 1 -1 1H6a1 1 0 0 1 -1 -1V4a1 1 0 0 1 1 -1z"
             + "M8.5 8h7M8.5 12h7M8.5 16h4";
@@ -77,5 +97,14 @@ public final class AppIcons {
         outer.setFocusTraversable(false);
         outer.setMouseTransparent(true);
         return outer;
+    }
+
+    /** Setinha do "mostrar/ocultar": ▸ fechado, ▾ aberto. */
+    public static Node disclosureArrow(boolean open) {
+        javafx.scene.shape.Polygon p = open
+                ? new javafx.scene.shape.Polygon(0, 0, 9, 0, 4.5, 6)
+                : new javafx.scene.shape.Polygon(0, 0, 6, 4.5, 0, 9);
+        p.getStyleClass().add("disclosure-arrow");
+        return p;
     }
 }

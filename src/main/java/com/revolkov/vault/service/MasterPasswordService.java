@@ -3,7 +3,6 @@ package com.revolkov.vault.service;
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
@@ -45,13 +44,10 @@ public class MasterPasswordService {
     private final Path file;
 
     public MasterPasswordService() {
-        Path dir = PasswordStorage.defaultDirectory();
-        try {
-            Files.createDirectories(dir);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-        this.file = dir.resolve("master.key");
+        // Só lê e apaga o master.key antigo: não cria a pasta. (Criar aqui, ao
+        // montar o app, derrubava a abertura sem mensagem quando a pasta do
+        // cofre não podia ser criada; quem trata isso é a trava de instância.)
+        this.file = PasswordStorage.defaultDirectory().resolve("master.key");
     }
 
     /** true se ainda existe o arquivo antigo nesta máquina. */

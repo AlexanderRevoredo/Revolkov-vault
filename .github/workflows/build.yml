@@ -1,0 +1,40 @@
+# Compila e roda todos os testes a cada push e pull request.
+# Windows, porque é a plataforma do produto: travas de arquivo (VaultLock),
+# troca atômica do cofre e o "apagar com segurança" se comportam diferente
+# em outros sistemas.
+name: build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      # "verify" compila, gera app-version.properties a partir do pom.xml e
+      # roda os testes (o surefire desvia o cofre para target/, nunca para
+      # a pasta do usuário).
+      - name: Compilar e testar
+        run: mvn -B -ntp verify
+
+      - name: Relatórios dos testes (se falhar)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-reports
+          path: target/surefire-reports/
+          retention-days: 7

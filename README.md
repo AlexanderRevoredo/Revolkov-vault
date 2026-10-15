@@ -5,361 +5,204 @@
 <h1 align="center">REVOLKOV VAULT</h1>
 
 <p align="center">
-  Cofre local de credenciais e gerador de senhas desenvolvido em Java com JavaFX.
+  Cofre local de senhas para Windows, em Java e JavaFX. Tudo fica criptografado neste computador — sem conta, sem servidor, sem nuvem.
 </p>
 
 <p align="center">
+  <a href="https://github.com/AlexanderRevoredo/Revolkov-vault/actions/workflows/build.yml"><img src="https://github.com/AlexanderRevoredo/Revolkov-vault/actions/workflows/build.yml/badge.svg" alt="Build e testes"></a>
   <img src="https://img.shields.io/badge/Java-21-ED8B00?logo=openjdk&logoColor=white" alt="Java 21">
   <img src="https://img.shields.io/badge/JavaFX-21.0.2-2C54A3?logo=java&logoColor=white" alt="JavaFX 21.0.2">
-  <img src="https://img.shields.io/badge/Maven-Build-C71A36?logo=apachemaven&logoColor=white" alt="Maven">
-  <img src="https://img.shields.io/badge/AES-256--GCM-22C55E" alt="AES-256-GCM">
-  <img src="https://img.shields.io/badge/vers%C3%A3o-1.3.0-3AA8FF" alt="Versão 1.3.0">
-  <img src="https://img.shields.io/badge/Status-Em%20desenvolvimento-3AA8FF" alt="Status do projeto">
-  <img src="https://img.shields.io/badge/Projeto-Portf%C3%B3lio-8B5CF6" alt="Projeto de portfólio">
+  <img src="https://img.shields.io/badge/Argon2id%20%2B%20AES--256--GCM-22C55E" alt="Argon2id + AES-256-GCM">
 </p>
 
 ---
 
-## Sobre o projeto
+## Sobre
 
-O **Revolkov Vault** é uma aplicação desktop para geração, organização e consulta de credenciais armazenadas localmente.
+O REVOLKOV VAULT guarda credenciais, notas seguras e códigos de verificação em duas etapas num único arquivo criptografado, no computador da pessoa. Não existe conta online nem sincronização: a única coisa que sai do computador é, se a pessoa ligar, a verificação de vazamentos (anônima, ver [Privacidade](#privacidade)).
 
-O projeto começou como um gerador de senhas e evoluiu para um pequeno cofre de credenciais com identidade visual própria, persistência local criptografada, pesquisa, edição, avaliação de força e proteção por senha mestre.
-
-O objetivo principal é aplicar e demonstrar conhecimentos de:
-
-- programação orientada a objetos;
-- separação de responsabilidades;
-- desenvolvimento de interfaces com JavaFX;
-- persistência de dados em arquivos;
-- validação e feedback ao usuário;
-- geração aleatória criptograficamente adequada;
-- hash de senhas com salt;
-- criptografia autenticada de dados (AES-GCM);
-- construção e evolução de um produto de software.
-
-> [!IMPORTANT]
-> Esta versão foi desenvolvida para fins educacionais e de portfólio.
->
-> As credenciais são criptografadas com AES-256-GCM, usando uma chave derivada da senha mestre. **Não existe recuperação de senha mestre**: se você esquecê-la, o cofre não poderá ser aberto e as credenciais serão perdidas.
+A versão do produto está no `pom.xml` e aparece em **Ajuda** dentro do app.
 
 ---
 
 ## Funcionalidades
 
-### Geração de senhas
+**Cofre**
+- Credenciais com serviço, conta, senha, site, notas, **etiquetas**, **favorita** e **campos personalizados** (PIN, número do cliente…, com opção "oculto").
+- **Notas seguras**: registros só de texto, sem conta nem senha.
+- **Histórico de senhas**: as 10 últimas senhas de cada credencial, com a data em que foram trocadas.
+- **Lixeira**: o que é excluído fica 30 dias, com restaurar e excluir de vez.
+- Busca (nome, conta, site, etiquetas, campos visíveis), filtro por favoritas, notas ou etiqueta, e ordenação.
+- Datas de criação e alteração de cada registro.
 
-- Geração com `SecureRandom`.
-- Tamanho configurável entre 4 e 64 caracteres.
-- Inclusão opcional de:
-  - letras maiúsculas;
-  - letras minúsculas;
-  - números;
-  - símbolos.
-- Bloqueio da geração caso nenhuma categoria esteja marcada.
-- Indicador visual de força da senha (5 níveis: muito fraca → muito forte).
-- Opção para mostrar ou ocultar a senha digitada.
-- Cópia da senha para a área de transferência.
+**Códigos 2FA (TOTP)** — opcional, pode ser desligado em Configurações
+- Gera o código de 6–8 dígitos com contagem regressiva, a partir da chave secreta ou do link `otpauth://` que o site mostra (RFC 6238; SHA-1/256/512).
+- A chave nunca volta a aparecer na tela. Um aviso explica que guardar senha e 2FA juntos deixa o segundo fator menos independente.
 
-### Gerenciamento de credenciais
+**Gerador de senhas**
+- `SecureRandom`, 4 a 64 caracteres, grupos de caracteres escolhidos, opção sem caracteres ambíguos e frase-senha (palavras da lista BIP-39).
+- Medidor de força por estimativa de entropia, que reconhece senhas comuns, repetições, sequências e vizinhos de teclado.
 
-- Cadastro de serviço, conta e senha.
-- Substituição de credenciais com o mesmo serviço e conta.
-- Edição de credenciais cadastradas (mantém a senha atual se o campo for deixado em branco).
-- Exclusão com confirmação.
-- Pesquisa pelo nome do serviço.
-- Senhas mascaradas na tabela.
-- Revelação condicionada à confirmação da senha mestre.
-- Recuperação das preferências de geração usadas anteriormente para um serviço.
-- Feedback visual para operações de sucesso e erro.
+**Segurança da sessão**
+- Bloqueio automático por inatividade (padrão 5 min) e bloqueio manual (Ctrl+L).
+- Mostrar ou copiar uma senha pede a senha mestre de novo.
+- A área de transferência é limpa no prazo escolhido (padrão 1 min) e a cópia fica fora do histórico do Windows (Win+V).
+- Tentativas erradas de desbloqueio têm espera crescente (30 s até 1 h).
+- Uma única instância do app por cofre.
 
-### Interface
+**Recuperação e backups**
+- **Frase de recuperação** de 10 palavras (BIP-39) que abre o cofre se a senha mestre for esquecida.
+- Troca de senha mestre.
+- Backup criptografado (`.rvkv`) com verificação depois de gravar; **backup automático** opcional numa pasta escolhida (ao bloquear/fechar, se o cofre mudou; guarda as 10 mais recentes); restaurar e verificar um backup.
+- Página Backups mostra se o último backup ainda tem tudo o que está no cofre.
 
-- Tema escuro com identidade visual própria (fundo `#0b0f1a`, detalhes em azul `#3aa8ff`).
-- Tabela com linhas em zebra striping e botão de exclusão destacado em vermelho.
-- Logo e ícones adaptados para diferentes tamanhos.
-- Fonte customizada (Ethnocentric) no título, com tamanho responsivo ao redimensionamento da janela.
-- Botões de edição, visualização e exclusão desabilitados quando nenhuma credencial está selecionada.
-- Diálogos e alertas personalizados com o mesmo tema da aplicação.
+**Segurança das senhas**
+- Página Segurança com senhas vazadas, repetidas e fracas, cada uma levando à credencial.
+- Verificação de vazamentos no Have I Been Pwned (desligada por padrão; manual, semanal ou mensal).
 
----
+**Importar e exportar**
+- Importação de CSV do Bitwarden, KeePassXC, 1Password, LastPass, Proton Pass, Chrome/Edge e Firefox, com prévia, mapeamento de colunas e tratamento de duplicadas.
+- Exportação CSV no formato do Bitwarden (com aviso de que o arquivo sai sem criptografia), e opção de **apagar com segurança** o arquivo depois de importar ou exportar.
 
-## Tecnologias utilizadas
-
-| Tecnologia                           | Utilização                                                            |
-| ------------------------------------ | --------------------------------------------------------------------- |
-| Java 21                              | Linguagem principal                                                   |
-| JavaFX 21.0.2                        | Interface gráfica                                                     |
-| Maven                                | Gerenciamento de dependências e execução                              |
-| JavaFX CSS                           | Estilização da aplicação                                              |
-| SecureRandom                         | Geração de senhas, salts e vetores de inicialização (IV)              |
-| PBKDF2WithHmacSHA256                 | Hash de verificação da senha mestre e derivação da chave AES do cofre |
-| AES-256/GCM/NoPadding (javax.crypto) | Criptografia autenticada do arquivo do cofre                          |
-| Java NIO                             | Leitura e gravação dos arquivos locais                                |
-
-O projeto não depende de frameworks externos de persistência ou de banco de dados.
+**Interface**
+- Tema claro e escuro; português, inglês e espanhol.
+- Navegação por teclado (Tab percorre toda a tela; F1 lista os atalhos) e nomes acessíveis para leitor de tela.
+- Layout que se adapta à janela estreita e às escalas do Windows.
 
 ---
 
-## Estrutura do projeto
+## Segurança
 
-```
-src/
-└── main/
-    ├── java/
-    │   └── org/
-    │       └── example/
-    │           ├── Launcher.java
-    │           ├── MainApp.java
-    │           ├── model/
-    │           │   └── PasswordEntry.java
-    │           └── service/
-    │               ├── MasterPasswordService.java
-    │               ├── PasswordGenerator.java
-    │               ├── PasswordStorage.java
-    │               ├── PasswordStrengthEvaluator.java
-    │               └── VaultCrypto.java
-    └── resources/
-        ├── fonts/
-        ├── icons/
-        └── style.css
+### Criptografia
 
-```
+| Item | Como é feito |
+|---|---|
+| Derivação de chave | **Argon2id** (64 MiB, 3 passagens, paralelismo 1), via Bouncy Castle em Java puro. Cofres antigos com PBKDF2 são lidos e migrados para Argon2id na abertura seguinte. |
+| Conteúdo | **AES-256-GCM** (criptografia autenticada): senha errada ou arquivo adulterado são detectados. IV novo a cada gravação. |
+| Chave do cofre | Uma chave de dados aleatória (DEK) cifra o conteúdo. Ela é guardada "embrulhada" duas vezes: pela senha mestre e, se configurada, pela frase de recuperação. Trocar a senha mestre não recifra o conteúdo. |
+| Aleatoriedade | `SecureRandom` para senhas, chaves, salts e IVs. |
 
-### Responsabilidades das classes
+### Privacidade
 
-#### `Launcher`
+- Nenhum dado do cofre sai do computador.
+- A verificação de vazamentos usa **k-anonimato**: só os 5 primeiros caracteres do hash SHA-1 da senha vão para `api.pwnedpasswords.com`; a comparação acontece localmente. Fica desligada até a pessoa ligar.
+- Não há telemetria. O log de diagnóstico (`logs/`) fica só no computador e não grava senhas nem o conteúdo do cofre.
+- Os avatares são iniciais desenhadas localmente: o app não busca logos nem favicons na internet.
 
-Ponto de entrada alternativo, usado apenas pelo executável empacotado com jpackage. Não estende `Application`; apenas repassa a chamada para `MainApp.main()`. Existe para contornar uma limitação do empacotamento do JavaFX (rodar o `.jar`/`.exe` com a própria `Application` como classe principal falha com o erro "JavaFX runtime components are missing").
+### Limitações conhecidas
 
-#### `MainApp`
+> [!WARNING]
+> - **Esqueceu a senha mestre e não configurou a frase de recuperação?** O cofre não pode ser aberto por ninguém.
+> - Com o cofre desbloqueado, as credenciais estão descriptografadas na memória do processo (como em qualquer gerenciador de senhas local).
+> - Limpar a área de transferência não apaga cópias que outros programas de histórico já tenham guardado.
+> - "Apagar com segurança" não alcança cópias em SSD, pendrive ou pastas sincronizadas com a nuvem.
+> - Guardar o 2FA no mesmo cofre que a senha reduz a proteção do segundo fator.
+> - O instalador ainda **não tem assinatura digital**: o Windows SmartScreen mostra "aplicativo não reconhecido".
+> - O código não passou por auditoria de segurança independente.
+> - Versões anteriores à 1.8 não abrem um cofre salvo pela 1.8 (o conteúdo passou a ser gravado num formato novo, v3). Atualizar é seguro; voltar para uma versão antiga, não.
 
-Responsável pela montagem da interface e pela coordenação das ações realizadas pelo usuário. Também conduz o fluxo de criação/desbloqueio do cofre logo na inicialização, antes de qualquer tela ser exibida.
+---
 
-#### `PasswordEntry`
+## Onde os dados ficam
 
-Representa uma credencial armazenada, incluindo serviço, conta, senha e preferências de geração. Sabe se converter para uma linha de texto (`toLine()`) e se reconstruir a partir dela (`fromLine()`), com escape de caracteres especiais.
+Tudo fica em `%USERPROFILE%\password-manager\` (fora da pasta de instalação — desinstalar ou atualizar o app não toca no cofre):
 
-#### `MasterPasswordService`
+| Arquivo | O que é |
+|---|---|
+| `vault.dat` | O cofre criptografado. |
+| `vault.bak` | A versão anterior do cofre, de antes da última gravação (recuperação de uma gravação interrompida). |
+| `vault.pre-restore.bak` | O cofre de antes da última restauração de backup. |
+| `settings.properties` | Preferências (tema, idioma, prazos). Não contém dados do cofre. |
+| `vault.lock` | Trava de instância única (vazio). |
+| `logs/` | Log de diagnóstico, sem dados sensíveis. |
 
-Cadastra e valida a senha mestre utilizando PBKDF2 com salt aleatório. Guarda apenas o hash da senha em `master.key` — nunca a senha em si.
+### Formato do `vault.dat`
 
-#### `PasswordGenerator`
+Cabeçalho `RVKV` + versão do arquivo (2) + dois "slots" (senha mestre e frase de recuperação), cada um com parâmetros do Argon2id, salt e a DEK embrulhada; depois, o conteúdo cifrado com AES-256-GCM.
 
-Gera senhas de acordo com o tamanho e os grupos de caracteres selecionados.
-
-#### `PasswordStorage`
-
-Lê e grava o cofre criptografado (`vault.dat`) em disco, delegando a criptografia para `VaultCrypto`. Também cuida da migração automática do antigo `passwords.txt` em texto puro para o novo formato, na primeira execução após a atualização.
-
-#### `PasswordStrengthEvaluator`
-
-Avalia a força da senha utilizando uma heurística baseada no tamanho e na variedade de caracteres.
-
-#### `VaultCrypto`
-
-Deriva a chave AES-256 a partir da senha mestre (PBKDF2WithHmacSHA256) e realiza a criptografia/descriptografia autenticada (AES/GCM/NoPadding) do conteúdo do cofre. Lança uma exceção dedicada quando a senha está incorreta ou o arquivo foi corrompido.
+Decifrado, o conteúdo tem **uma linha JSON por registro** (formato interno v3: identificador estável, datas, tipo, histórico, etiquetas, campos, 2FA, lixeira) e linhas de metadados que começam com `\@` (último backup, resumo da verificação de vazamentos). Campos que a versão não conhece são preservados intactos, para uma versão mais antiga não apagar o que uma mais nova gravou. Linhas antigas (texto separado por `|`) continuam sendo lidas.
 
 ---
 
 ## Download (Windows)
 
-Para usar o aplicativo pronto, **não é necessário instalar Java nem qualquer outra ferramenta** — o instalador já inclui tudo.
+1. Na página [Releases](https://github.com/AlexanderRevoredo/Revolkov-vault/releases), baixe `REVOLKOV VAULT-<versão>.exe`.
+2. Execute e siga o assistente (não precisa instalar Java).
+3. O SmartScreen vai avisar que o app não é reconhecido (ver [Limitações](#limitações-conhecidas)): **Mais informações → Executar assim mesmo**.
 
-1. Acesse a página de [**Releases**](https://github.com/AlexanderRevoredo/Revolkov-vault/releases).
-2. Baixe o arquivo `REVOLKOV.VAULT-<versão>.exe` (ex.: `REVOLKOV.VAULT-1.3.0.exe`).
-3. Execute o instalador e siga o assistente.
-4. Abra o aplicativo pelo atalho criado no menu Iniciar ou na área de trabalho.
-
-Na primeira execução, será solicitada a criação de uma **senha mestre**. Ela protege todo o cofre e será pedida sempre que o aplicativo for aberto, além de ser exigida novamente antes de revelar qualquer credencial salva.
-
-> [!NOTE]
-> O instalador ainda não tem assinatura digital (certificado de code signing), então o Windows SmartScreen deve mostrar um aviso de "aplicativo não reconhecido" ao executá-lo. Isso é esperado: clique em **"Mais informações"** e depois em **"Executar assim mesmo"** para prosseguir.
-
-> [!CAUTION]
-> Guarde a senha mestre em local seguro. Não existe recuperação: sem ela, as credenciais salvas não poderão ser recuperadas por ninguém.
+Na primeira execução o app pede para criar a senha mestre (mínimo 12 caracteres) e oferece configurar a frase de recuperação.
 
 ---
 
-## Como executar (desenvolvimento)
+## Desenvolvimento
 
 ### Pré-requisitos
 
-Certifique-se de possuir:
+- JDK 21 e Maven 3.9+.
+- Para gerar o instalador: WiX Toolset 3.14 (ver [docs/INSTALADOR.md](docs/INSTALADOR.md)).
 
-- JDK 21;
-- Maven;
-- Git.
+### Comandos
 
-### Clonar o repositório
-
-```
-git clone https://github.com/AlexanderRevoredo/Revolkov-vault.git
-cd Revolkov-vault
-
+```bash
+mvn clean javafx:run   # roda o app
+mvn verify             # compila e roda todos os testes
 ```
 
-### Executar com Maven
+Os testes nunca usam o cofre real: o Maven desvia a pasta do cofre para `target/` (propriedade `vault.dir`), e cada teste usa uma pasta temporária. O GitHub Actions roda `mvn verify` no Windows a cada push ([`.github/workflows/build.yml`](.github/workflows/build.yml)).
+
+### Instalador
+
+Ver [docs/INSTALADOR.md](docs/INSTALADOR.md): passo a passo, versão, como atualizar sem perder o cofre e o build de avaliação (teste com prazo).
+
+### Estrutura
 
 ```
-mvn clean javafx:run
-
+src/main/java/com/revolkov/vault/
+├── Launcher.java        ponto de entrada do .exe (contorna uma limitação do empacotamento do JavaFX)
+├── MainApp.java         janela, navegação, lista do cofre, bloqueio, área de transferência
+├── AppContext.java      o que uma parte separada pode pedir ao app (textos, cofre, gravar, navegar…)
+├── VaultOpening.java    abrir o cofre: primeira execução, desbloqueio, recuperação pela frase, redefinição
+├── MasterPasswordDialogs.java  criar, confirmar e trocar a senha mestre
+├── RecoveryPhraseScreen.java   mostrar, conferir e imprimir a frase de recuperação
+├── DetailPane.java      painel de detalhes da credencial (histórico, campos, 2FA, nota, vazamento)
+├── CredentialForm.java  formulário de credencial e nota (gerador, força, 2FA, campos, salvar)
+├── SecurityPage.java    página Segurança (vazamentos, "Precisam de atenção", acesso)
+├── LeakCheckState.java  estado da verificação de vazamentos nesta sessão
+├── BackupPage.java      página Backups
+├── BackupActions.java   criar/restaurar/verificar backup, backup automático, exportar CSV
+├── ImportDialog.java    importar CSV de outro gerenciador
+├── TrashPage.java       página Lixeira
+├── SettingsPage.java    página Configurações (tema, idioma, bloqueio, área de transferência, 2FA)
+├── HelpPage.java        página Ajuda e atalhos (F1)
+├── Dialogs.java         diálogos de erro/aviso/informação e regras comuns das confirmações
+├── Widgets.java         peças visuais pequenas (botão de ícone, linha de detalhe, selo, dica)
+├── model/               PasswordEntry (registro), CustomField, PasswordHistoryItem, EntryJson (JSON escrito à mão)
+├── service/             criptografia, armazenamento, backup, importação/exportação, TOTP, gerador,
+│                        medidor de força, verificação de vazamentos, preferências, log, trava…
+└── ui/                  AppIcons (ícones desenhados no código), UnlockPane
+src/main/resources/      CSS (style.css + light.css), textos (messages_pt/en/es), ícones, listas de palavras
+src/main/resources-filtered/app-version.properties   versão gerada a partir do pom.xml
+src/test/java/           testes JUnit 5 (criptografia, formato, migrações, backup, importação, TOTP…)
 ```
 
-Na primeira execução, o aplicativo solicitará a criação de uma senha mestre. Nas execuções seguintes, a senha mestre será exigida para desbloquear o cofre na inicialização e novamente antes de revelar uma credencial armazenada.
-
----
-
-## Armazenamento local
-
-Os arquivos são criados fora da pasta do projeto, dentro do diretório pessoal do usuário:
-
-```
-~/password-manager/
-├── master.key
-└── vault.dat
-
-```
-
-No Windows, o caminho normalmente será:
-
-```
-C:\Users\<usuario>\password-manager\
-
-```
-
-### `master.key`
-
-Arquivo de texto no formato `salt:hash`, com os dois valores em Base64:
-
-- salt aleatório de 16 bytes;
-- hash PBKDF2 derivado da senha mestre.
-
-A senha mestre original não é armazenada.
-
-### `vault.dat`
-
-Arquivo binário criptografado que armazena todas as credenciais (serviço, conta, senha e preferências de geração).
-
-```
-┌──────────────────┬────────────────┬─────────────────────────────────────┐
-│  salt (16 bytes)  │  IV (12 bytes) │  dados criptografados + tag de auth  │
-└──────────────────┴────────────────┴─────────────────────────────────────┘
-
-```
-
-Depois de descriptografado em memória, o conteúdo é uma credencial por linha, com os campos serializados como:
-
-```
-serviço|conta|senha|maiúsculas|minúsculas|números|símbolos|tamanho
-
-```
-
-Caracteres especiais (`|`, `\`, quebras de linha) recebem escape antes da serialização, para não quebrar a leitura do arquivo.
-
-### Migração de versões anteriores
-
-Versões anteriores do projeto gravavam as credenciais em `passwords.txt`, em texto puro. Ao abrir o app pela primeira vez após a atualização (com uma senha mestre já cadastrada, mas ainda sem `vault.dat`), a migração acontece automaticamente:
-
-1. a senha mestre digitada é validada;
-2. uma chave de criptografia é derivada a partir dela;
-3. as credenciais do `passwords.txt` antigo são importadas;
-4. um novo `vault.dat` criptografado é criado com essas credenciais;
-5. o `passwords.txt` original é apagado.
-
----
-
-## Segurança implementada
-
-A senha mestre não é salva em texto puro, e as credenciais não ficam legíveis em disco.
-
-**Autenticação da senha mestre:**
-
-- `PBKDF2WithHmacSHA256`;
-- salt aleatório de 16 bytes;
-- 65.536 iterações;
-- chave derivada de 256 bits;
-- comparação com `MessageDigest.isEqual`.
-
-**Criptografia do cofre:**
-
-- `AES-256/GCM/NoPadding` (criptografia autenticada);
-- chave derivada da senha mestre via PBKDF2, com salt próprio (independente do salt da senha mestre);
-- IV de 12 bytes gerado a cada gravação;
-- tag de autenticação de 128 bits, que detecta senha incorreta e adulteração do arquivo;
-- `SecureRandom` para geração de senhas, salts e IVs.
-
-O cofre é descriptografado apenas na memória, após o desbloqueio na abertura do aplicativo.
-
-### Limitações conhecidas
-
-> [!WARNING]
->
-> - Não há recuperação de senha mestre. Esquecer a senha significa perder o acesso às credenciais.
-> - Enquanto o aplicativo está aberto, as credenciais ficam descriptografadas na memória do processo.
-> - A senha copiada permanece na área de transferência até ser substituída por outro conteúdo.
-> - O aplicativo não possui bloqueio automático por inatividade.
-> - Não existe mecanismo de backup do cofre.
+A lógica que dá para testar sem tela fica em `service/` e `model/`, com testes. A interface foi tirada do `MainApp` em etapas (Configurações, Backups, Segurança, painel de detalhes, formulário, fluxos de abertura): cada parte é uma classe que só conhece a `AppContext`. O `MainApp` ficou com o que é da janela em si — navegação, lista do cofre, bloqueio e área de transferência.
 
 ---
 
 ## Roadmap
 
-**Segurança**
-
-- [x] Criptografar o arquivo de credenciais com AES-GCM.
-- [x] Derivar a chave de criptografia a partir da senha mestre.
-- [x] Migrar automaticamente o armazenamento legado em texto puro.
-- [ ] Limpar automaticamente a senha da área de transferência.
-- [ ] Bloqueio automático por inatividade.
-- [ ] Reduzir o tempo de exposição de dados sensíveis em memória.
-- [ ] Melhorar o tratamento de arquivos ausentes ou corrompidos.
-
-**Qualidade**
-
-- [ ] Testes unitários para geração de senhas e avaliação de força.
-- [ ] Testes para persistência, migração e validação da senha mestre.
-- [ ] Testes para criptografia/descriptografia do cofre.
-
-**Distribuição**
-
-- [ ] Automatizar o empacotamento (ex.: `jpackage-maven-plugin`).
-- [x] Publicar versões executáveis na seção Releases.
-- [ ] Adicionar demonstração em GIF ou vídeo.
-- [ ] Adicionar captura atualizada da interface ao README.
-
----
-
-## Aprendizados demonstrados
-
-Durante o desenvolvimento foram aplicados conceitos como:
-
-- encapsulamento;
-- organização em serviços;
-- separação entre interface, modelo e persistência;
-- coleções observáveis do JavaFX;
-- filtragem com `FilteredList`;
-- bindings para controle automático de componentes;
-- validação de formulários;
-- diálogos modais;
-- personalização de interface com CSS;
-- persistência em arquivos (texto e binário);
-- hash de senha com salt (PBKDF2);
-- criptografia autenticada de dados (AES-GCM);
-- geração aleatória com `SecureRandom`;
-- migração de dados entre formatos de armazenamento;
-- evolução incremental baseada em testes manuais e feedback.
+- [x] Criptografia com Argon2id + AES-256-GCM, frase de recuperação, troca de senha mestre.
+- [x] Backups verificados, backup automático, restauração.
+- [x] Lixeira, histórico de senhas, favoritas, etiquetas, campos personalizados, notas seguras, 2FA.
+- [x] Testes automatizados e build contínuo.
+- [x] Separar `MainApp` em componentes menores.
+- [ ] Assinatura digital do instalador.
+- [ ] Desbloqueio com Windows Hello.
+- [ ] Aviso de nova versão disponível.
+- [ ] Extensão de navegador e preenchimento automático (fase futura).
 
 ---
 
 ## Autor
 
-Desenvolvido por **Alexander Revoredo**.
-
-- GitHub: [@AlexanderRevoredo](https://github.com/AlexanderRevoredo)
-
----
-
-<p align="center">
-  Desenvolvido como projeto de portfólio para demonstrar evolução em Java, JavaFX e segurança de aplicações.
-</p>
+Desenvolvido por **Alexander Revoredo** — [@AlexanderRevoredo](https://github.com/AlexanderRevoredo)
