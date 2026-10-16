@@ -44,6 +44,7 @@ A versão do produto está no `pom.xml` e aparece em **Ajuda** dentro do app.
 - Medidor de força por estimativa de entropia, que reconhece senhas comuns, repetições, sequências e vizinhos de teclado.
 
 **Segurança da sessão**
+- **Desbloqueio com Windows Hello** (PIN, rosto ou digital), opcional e desligado por padrão: um atalho neste computador. A senha mestre continua valendo e volta a ser pedida a cada 7 dias.
 - Bloqueio automático por inatividade (padrão 5 min) e bloqueio manual (Ctrl+L).
 - Mostrar ou copiar uma senha pede a senha mestre de novo.
 - A área de transferência é limpa no prazo escolhido (padrão 1 min) e a cópia fica fora do histórico do Windows (Win+V).
@@ -80,6 +81,7 @@ A versão do produto está no `pom.xml` e aparece em **Ajuda** dentro do app.
 | Derivação de chave | **Argon2id** (64 MiB, 3 passagens, paralelismo 1), via Bouncy Castle em Java puro. Cofres antigos com PBKDF2 são lidos e migrados para Argon2id na abertura seguinte. |
 | Conteúdo | **AES-256-GCM** (criptografia autenticada): senha errada ou arquivo adulterado são detectados. IV novo a cada gravação. |
 | Chave do cofre | Uma chave de dados aleatória (DEK) cifra o conteúdo. Ela é guardada "embrulhada" duas vezes: pela senha mestre e, se configurada, pela frase de recuperação. Trocar a senha mestre não recifra o conteúdo. |
+| Windows Hello | Uma chave do Windows Hello (`KeyCredentialManager`, protegida pelo TPM quando há) assina um desafio aleatório; da assinatura sai a chave que embrulha uma terceira cópia da DEK, em `hello.dat`. O `vault.dat` não muda, e backups não levam esse acesso. Trocar a senha mestre, restaurar um backup ou recuperar pela frase apaga o `hello.dat` e a chave do Windows. |
 | Aleatoriedade | `SecureRandom` para senhas, chaves, salts e IVs. |
 
 ### Privacidade
@@ -97,6 +99,7 @@ A versão do produto está no `pom.xml` e aparece em **Ajuda** dentro do app.
 > - Limpar a área de transferência não apaga cópias que outros programas de histórico já tenham guardado.
 > - "Apagar com segurança" não alcança cópias em SSD, pendrive ou pastas sincronizadas com a nuvem.
 > - Guardar o 2FA no mesmo cofre que a senha reduz a proteção do segundo fator.
+> - Com o Windows Hello ligado, quem souber o seu PIN do Windows e estiver neste computador também abre o cofre (até o prazo de 7 dias vencer).
 > - O instalador ainda **não tem assinatura digital**: o Windows SmartScreen mostra "aplicativo não reconhecido".
 > - O código não passou por auditoria de segurança independente.
 > - Versões anteriores à 1.8 não abrem um cofre salvo pela 1.8 (o conteúdo passou a ser gravado num formato novo, v3). Atualizar é seguro; voltar para uma versão antiga, não.
@@ -113,6 +116,7 @@ Tudo fica em `%USERPROFILE%\password-manager\` (fora da pasta de instalação �
 | `vault.bak` | A versão anterior do cofre, de antes da última gravação (recuperação de uma gravação interrompida). |
 | `vault.pre-restore.bak` | O cofre de antes da última restauração de backup. |
 | `settings.properties` | Preferências (tema, idioma, prazos). Não contém dados do cofre. |
+| `hello.dat` | Só com o Windows Hello ligado: a cópia da chave do cofre que o Windows Hello abre (sem ele, não serve para nada). |
 | `vault.lock` | Trava de instância única (vazio). |
 | `logs/` | Log de diagnóstico, sem dados sensíveis. |
 
@@ -140,6 +144,7 @@ Na primeira execução o app pede para criar a senha mestre (mínimo 12 caracter
 
 - JDK 21 e Maven 3.9+.
 - Para gerar o instalador: WiX Toolset 3.14 (ver [docs/INSTALADOR.md](docs/INSTALADOR.md)).
+- O auxiliar do Windows Hello (`revolkov-hello.exe`, em C#) é compilado por `build-hello.ps1` com o compilador do .NET Framework que já vem no Windows; os scripts do instalador o chamam sozinhos. Sem ele, o app funciona normalmente e a opção do Windows Hello não aparece.
 
 ### Comandos
 
@@ -172,14 +177,15 @@ src/main/java/com/revolkov/vault/
 ├── BackupActions.java   criar/restaurar/verificar backup, backup automático, exportar CSV
 ├── ImportDialog.java    importar CSV de outro gerenciador
 ├── TrashPage.java       página Lixeira
-├── SettingsPage.java    página Configurações (tema, idioma, bloqueio, área de transferência, 2FA)
+├── SettingsPage.java    página Configurações (tema, idioma, bloqueio, área de transferência, 2FA, Windows Hello)
 ├── HelpPage.java        página Ajuda e atalhos (F1)
 ├── Dialogs.java         diálogos de erro/aviso/informação e regras comuns das confirmações
 ├── Widgets.java         peças visuais pequenas (botão de ícone, linha de detalhe, selo, dica)
 ├── model/               PasswordEntry (registro), CustomField, PasswordHistoryItem, EntryJson (JSON escrito à mão)
 ├── service/             criptografia, armazenamento, backup, importação/exportação, TOTP, gerador,
-│                        medidor de força, verificação de vazamentos, preferências, log, trava…
+│                        medidor de força, verificação de vazamentos, Windows Hello, preferências, log, trava…
 └── ui/                  AppIcons (ícones desenhados no código), UnlockPane
+native/windows-hello/    HelloHelper.cs: auxiliar do Windows Hello (compilado por build-hello.ps1)
 src/main/resources/      CSS (style.css + light.css), textos (messages_pt/en/es), ícones, listas de palavras
 src/main/resources-filtered/app-version.properties   versão gerada a partir do pom.xml
 src/test/java/           testes JUnit 5 (criptografia, formato, migrações, backup, importação, TOTP…)
@@ -197,7 +203,7 @@ A lógica que dá para testar sem tela fica em `service/` e `model/`, com testes
 - [x] Testes automatizados e build contínuo.
 - [x] Separar `MainApp` em componentes menores.
 - [ ] Assinatura digital do instalador.
-- [ ] Desbloqueio com Windows Hello.
+- [x] Desbloqueio com Windows Hello.
 - [ ] Aviso de nova versão disponível.
 - [ ] Extensão de navegador e preenchimento automático (fase futura).
 

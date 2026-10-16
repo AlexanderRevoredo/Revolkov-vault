@@ -90,6 +90,7 @@ final class RecoveryPhraseScreen {
         for (int i = 0; i < positions.size(); i++) {
             Label label = new Label(app.text("recovery.quiz.word", positions.get(i) + 1));
             TextField field = new TextField();
+            label.setLabelFor(field); // "Palavra nº 3" é o nome do campo para o leitor de tela
             fields.add(field);
             grid.add(label, 0, i);
             grid.add(field, 1, i);

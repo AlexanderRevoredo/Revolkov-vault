@@ -1,6 +1,7 @@
 package com.revolkov.vault;
 
 import com.revolkov.vault.service.AppLog;
+import com.revolkov.vault.service.HelloUnlock;
 import com.revolkov.vault.service.MasterPasswordService;
 import com.revolkov.vault.service.PasswordStorage;
 import com.revolkov.vault.service.RecoveryPhrase;
@@ -249,7 +250,8 @@ final class VaultOpening {
         phraseField.setPrefRowCount(2);
         Label error = new Label();
         error.getStyleClass().add("error-label");
-        dialog.getDialogPane().setContent(new VBox(10, phraseField, error));
+        dialog.getDialogPane().setContent(new VBox(10, phraseField, error,
+                Widgets.screenReaderLabel(app.text("recovery.unlock.field"), phraseField)));
 
         ButtonType okType = new ButtonType(app.text("recovery.unlock.button"), ButtonBar.ButtonData.OK_DONE);
         ButtonType cancelType = new ButtonType(app.text("button.cancel"), ButtonBar.ButtonData.CANCEL_CLOSE);
@@ -287,12 +289,42 @@ final class VaultOpening {
         int count = recovered.peekEntries().size();
         app.dialogs().info(app.text("recovery.unlock.title"), app.text(count == 1 ? "recovery.found.one" : "recovery.found.other", count));
 
-        String newPassword = masterDialogs.askNewMasterPassword();
-        if (newPassword == null) {
-            return false; // recuperou, mas desistiu da senha nova: não entra no cofre agora
+        while (true) {
+            String newPassword = masterDialogs.askNewMasterPassword();
+            if (newPassword == null) {
+                return false; // recuperou, mas desistiu da senha nova: não entra no cofre agora
+            }
+            char[] typed = newPassword.toCharArray();
+            try {
+                app.setStorage(recovered.finishWithNewMasterPassword(typed));
+                // Quem abriu pela frase trocou a senha mestre: o atalho do Hello
+                // (de antes) não deve continuar valendo.
+                HelloUnlock.disable(app.hello());
+                return true;
+            } catch (IOException | RuntimeException e) {
+                // A senha nova não foi gravada: o arquivo do cofre está como
+                // antes e a frase continua abrindo. Pode tentar de novo.
+                AppLog.plain("senha mestre nova não pôde ser gravada na recuperação pela frase", e);
+                if (!retryFinishRecovery(e)) {
+                    return false;
+                }
+            } finally {
+                java.util.Arrays.fill(typed, '\0');
+            }
         }
-        app.setStorage(recovered.finishWithNewMasterPassword(newPassword.toCharArray()));
-        return true;
+    }
+
+    /** "A nova senha mestre não foi gravada": true = escolher a senha de novo; false = desistir. */
+    private boolean retryFinishRecovery(Exception e) {
+        Alert alert = new Alert(Alert.AlertType.ERROR);
+        alert.setTitle(MainApp.APP_NAME + " - " + app.text("recovery.unlock.title"));
+        alert.setHeaderText(app.text("recovery.finish.failed.header"));
+        Dialogs.setWrappingContent(alert, app.text("recovery.finish.failed.content", String.valueOf(e.getMessage())));
+        app.styleDialog(alert);
+        ButtonType retry = new ButtonType(app.text("recovery.finish.retry"), ButtonBar.ButtonData.OK_DONE);
+        ButtonType cancel = new ButtonType(app.text("button.cancel"), ButtonBar.ButtonData.CANCEL_CLOSE);
+        alert.getButtonTypes().setAll(retry, cancel);
+        return alert.showAndWait().orElse(cancel) == retry;
     }
 
     /**
@@ -303,6 +335,7 @@ final class VaultOpening {
     private void executeScheduledReset() {
         try {
             Path quarantine = VaultReset.executeQuarantine();
+            HelloUnlock.disable(app.hello()); // o cofre antigo saiu: o atalho dele também
             AppLog.plain("cofre movido para a quarentena por reset agendado (senha mestre perdida)");
             Alert alert = new Alert(Alert.AlertType.INFORMATION);
             alert.setTitle(app.text("reset.done.title"));
@@ -374,6 +407,7 @@ final class VaultOpening {
         prompt.setMaxWidth(360);
         TextField confirmField = new TextField();
         confirmField.setPromptText(phrase);
+        prompt.setLabelFor(confirmField);
         Label error = new Label();
         error.getStyleClass().add("error-label");
         dialog.getDialogPane().setContent(new VBox(10, compare, phraseNote, new Separator(), prompt, confirmField, error));
@@ -530,6 +564,7 @@ final class VaultOpening {
             };
             task.setOnSucceeded(e -> {
                 app.setStorage(task.getValue());
+                HelloUnlock.recordMasterUnlock(task.getValue(), System.currentTimeMillis()); // renova o prazo do Hello
                 throttle.registerSuccess();
                 view.setBusy(false);
                 dialog.close();
@@ -557,7 +592,64 @@ final class VaultOpening {
             worker.setDaemon(true);
             worker.start();
         });
-        dialog.setOnShown(e -> view.focusPassword());
+        // Windows Hello: botão quando está ligado e disponível; dentro do prazo
+        // de 7 dias, a janela do Hello já abre sozinha ao mostrar o desbloqueio.
+        boolean helloOn = HelloUnlock.isEnabled() && app.hello().available();
+        boolean helloExpired = helloOn && HelloUnlock.expired(System.currentTimeMillis());
+        view.showHello(helloOn && !helloExpired);
+        if (helloExpired) {
+            view.setFeedback(app.text("hello.unlock.expired"));
+        }
+        Runnable tryHello = () -> {
+            if (view.isBusy() || throttle.isBlocked()) {
+                return;
+            }
+            view.setFeedback("");
+            view.setBusy(true);
+            javafx.concurrent.Task<PasswordStorage> helloTask = new javafx.concurrent.Task<>() {
+                @Override
+                protected PasswordStorage call() throws Exception {
+                    return HelloUnlock.unlock(app.hello(), System.currentTimeMillis());
+                }
+            };
+            helloTask.setOnSucceeded(e -> {
+                app.setStorage(helloTask.getValue());
+                view.setBusy(false);
+                dialog.close();
+            });
+            helloTask.setOnFailed(e -> {
+                view.setBusy(false);
+                Throwable failure = helloTask.getException();
+                if (failure instanceof HelloUnlock.ExpiredException) {
+                    view.showHello(false);
+                    view.setFeedback(app.text("hello.unlock.expired"));
+                } else if (failure instanceof HelloUnlock.InvalidException) {
+                    AppLog.plain("desbloqueio pelo Windows Hello desligado: não abre o cofre atual");
+                    view.showHello(false);
+                    view.setFeedback(app.text("hello.unlock.invalid"));
+                } else if (failure instanceof HelloUnlock.HelloException he
+                        && he.reason() == HelloUnlock.HelloException.Reason.CANCELED) {
+                    view.setFeedback(app.text("hello.unlock.canceled"));
+                } else if (failure instanceof PasswordStorage.VaultFileException fileFailure) {
+                    AppLog.vault("cofre não pôde ser lido no desbloqueio pelo Windows Hello", fileFailure);
+                    view.setFeedback(app.vaultFileErrorText(fileFailure));
+                } else {
+                    AppLog.plain("Windows Hello não desbloqueou o cofre", failure);
+                    view.setFeedback(app.text("hello.unlock.failed"));
+                }
+                view.focusPassword();
+            });
+            Thread worker = new Thread(helloTask, "vault-unlock-hello");
+            worker.setDaemon(true);
+            worker.start();
+        };
+        view.helloButton().setOnAction(e -> tryHello.run());
+        dialog.setOnShown(e -> {
+            view.focusPassword();
+            if (helloOn && !helloExpired) {
+                javafx.application.Platform.runLater(tryHello);
+            }
+        });
         try {
             dialog.showAndWait();
         } finally {
@@ -613,7 +705,7 @@ final class VaultOpening {
         field.setPromptText(app.text("prompt.master"));
         Label error = new Label();
         error.getStyleClass().add("error-label");
-        VBox content = new VBox(10, field, error);
+        VBox content = new VBox(10, field, error, Widgets.screenReaderLabel(app.text("prompt.master"), field));
         dialog.getDialogPane().setContent(content);
 
         ButtonType okType = new ButtonType(app.text("button.open"), ButtonBar.ButtonData.OK_DONE);

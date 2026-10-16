@@ -240,7 +240,7 @@ final class CredentialForm {
         Label preview = new Label(" ");
         preview.setWrapText(true);
         preview.getStyleClass().add("totp-preview");
-        VBox content = new VBox(10, input, preview, help);
+        VBox content = new VBox(10, input, preview, help, Widgets.screenReaderLabel(app.text("totp.add.field"), input));
         content.setPrefWidth(460);
         dialog.getDialogPane().setContent(content);
         ButtonType use = new ButtonType(app.text("totp.add.use"), ButtonBar.ButtonData.OK_DONE);
@@ -338,7 +338,10 @@ final class CredentialForm {
             customFieldsBox.getChildren().remove(row.node);
             fieldRows.remove(row);
         });
-        row.node = new HBox(8, row.name, row.valueHolder, row.hidden, remove);
+        row.node = new HBox(8, row.name, row.valueHolder, row.hidden, remove,
+                Widgets.screenReaderLabel(app.text("fields.name.field"), row.name),
+                Widgets.screenReaderLabel(app.text("fields.value.field"), row.plain),
+                Widgets.screenReaderLabel(app.text("fields.value.field"), row.mask));
         row.node.setAlignment(Pos.CENTER_LEFT);
         row.node.getStyleClass().add("custom-field-row");
         fieldRows.add(row);
@@ -596,9 +599,6 @@ final class CredentialForm {
         passwordMask.setPromptText(app.text("prompt.password"));
         passwordMask.setMaxWidth(Double.MAX_VALUE);
         passwordMask.textProperty().bindBidirectional(passwordField.textProperty());
-        // Os dois campos de senha (visível e mascarado) se anunciam como "Senha".
-        passwordField.setAccessibleText(app.text("password"));
-        passwordMask.setAccessibleText(app.text("password"));
         passwordMask.setOnAction(e -> save());
 
         togglePasswordBtn = new Button();
@@ -701,7 +701,10 @@ final class CredentialForm {
         Button gen = new Button(app.text("generate"));
         gen.getStyleClass().add("button-outline");
         gen.setOnAction(e -> onGenerate());
-        return new HBox(6, stack, togglePasswordBtn, gen);
+        // Os dois campos (visível e mascarado) se anunciam como "Senha".
+        return new HBox(6, stack, togglePasswordBtn, gen,
+                Widgets.screenReaderLabel(app.text("password"), passwordField),
+                Widgets.screenReaderLabel(app.text("password"), passwordMask));
     }
 
     /** Barra + rótulo "Força estimada". */
@@ -722,9 +725,11 @@ final class CredentialForm {
      * (palavras com inicial maiúscula / um algarismo no fim).
      */
     private Region generationControlsNode() {
-        HBox lengthBox = new HBox(8, new Label(app.text("length")), lengthSpinner);
+        HBox lengthBox = new HBox(8, new Label(app.text("length")), lengthSpinner,
+                Widgets.screenReaderLabel(app.text("generator.length.name"), lengthSpinner.getEditor()));
         lengthBox.setAlignment(Pos.CENTER_LEFT);
-        HBox wordsBox = new HBox(8, new Label(app.text("generator.words")), wordsSpinner);
+        HBox wordsBox = new HBox(8, new Label(app.text("generator.words")), wordsSpinner,
+                Widgets.screenReaderLabel(app.text("generator.words.name"), wordsSpinner.getEditor()));
         wordsBox.setAlignment(Pos.CENTER_LEFT);
         // FlowPane: tudo numa linha quando cabe, e quebra pra segunda linha só
         // se a janela ficar estreita — em vez de forçar largura mínima.

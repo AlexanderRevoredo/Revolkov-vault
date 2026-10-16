@@ -84,6 +84,9 @@ foreach ($jar in $depJars) {
     Copy-Item $jar.FullName -Destination $inputDir -Force
     Write-Host "Dependencia empacotada: $($jar.Name)"
 }
+# Auxiliar do Windows Hello (revolkov-hello.exe): vai para a pasta do app, ao
+# lado dos .jar, onde o WindowsHelloBridge o procura. Sem ele, o recurso some.
+& (Join-Path $projectRoot "build-hello.ps1") -OutDir $inputDir
 
 & (Join-Path $jdkBin "jpackage.exe") --type exe --name "REVOLKOV VAULT (teste 48h)" --app-version $Version --vendor "Revolkov" --description "Cofre local de credenciais - versao de avaliacao" --input $inputDir --main-jar "revolkov-vault.jar" --main-class com.revolkov.vault.Launcher --icon (Join-Path $classes "icons\revolkov.ico") --resource-dir $resources --temp $temp --dest $dist --win-menu --win-shortcut --win-dir-chooser --win-upgrade-uuid "B7E2D5A9-3C41-4F8E-9A6D-1E7C4B2F8D30"
 if ($LASTEXITCODE -ne 0) { throw "Falha ao gerar o instalador de avaliacao." }

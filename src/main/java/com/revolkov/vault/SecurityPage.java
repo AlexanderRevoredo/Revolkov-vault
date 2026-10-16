@@ -127,7 +127,7 @@ final class SecurityPage {
 
         VBox box = app.pageBody();
         box.getStyleClass().add("security-page");
-        box.getChildren().add(tabs);
+        box.getChildren().addAll(tabs, Widgets.screenReaderLabel(app.text("security.tabs.name"), tabs));
         return box;
     }
 
@@ -174,7 +174,9 @@ final class SecurityPage {
         autosave.setWrapText(true);
         autosave.getStyleClass().add("security-autosave");
 
-        VBox scheduleCard = new VBox(10, cardTitle(app.text("leakcheck.schedule.title")), modeBox, modeHelp, autosave);
+        Label scheduleTitle = cardTitle(app.text("leakcheck.schedule.title"));
+        scheduleTitle.setLabelFor(modeBox); // o leitor de tela anuncia o seletor como "Agendamento"
+        VBox scheduleCard = new VBox(10, scheduleTitle, modeBox, modeHelp, autosave);
         scheduleCard.getStyleClass().addAll("detail-card", "security-card");
 
         // --- Privacidade: uma frase sempre visível + detalhe técnico recolhido ---
@@ -320,7 +322,7 @@ final class SecurityPage {
         } else {
             recoveryBtn = new Button(app.text("security.recovery.setup"));
             recoveryBtn.getStyleClass().add("button-primary");
-            recoveryBtn.setOnAction(e -> generateRecoveryPhrase());
+            recoveryBtn.setOnAction(e -> generateRecoveryPhrase(app.text("confirm.header.recovery.setup")));
         }
         VBox recovery = new VBox(10, head, recoveryDesc, new HBox(recoveryBtn));
         recovery.getStyleClass().addAll("detail-card", "security-card");
@@ -577,8 +579,11 @@ final class SecurityPage {
         dialog.showAndWait();
 
         if ("regenerate".equals(choice[0])) {
-            generateRecoveryPhrase();
+            generateRecoveryPhrase(app.text("confirm.header.recovery.regenerate"));
         } else if ("remove".equals(choice[0])) {
+            if (!app.confirmMasterPassword(app.text("confirm.header.recovery.remove"))) {
+                return; // sem a senha mestre, a frase continua como está
+            }
             try {
                 storage.removeRecoveryPhrase();
                 new BackupActions(app).notifyAfterAccessChange();
@@ -590,10 +595,15 @@ final class SecurityPage {
         }
     }
 
-    /** Gera (ou REgera, substituindo a anterior) a frase de recuperação do cofre atual. */
-    private void generateRecoveryPhrase() {
+    /**
+     * Gera (ou REgera, substituindo a anterior) a frase de recuperação do
+     * cofre atual. Pede a senha mestre antes: a frase é uma segunda forma
+     * PERMANENTE de abrir o cofre, então quem só encontrou o app aberto não
+     * pode criar uma para si (nem remover a da pessoa).
+     */
+    private void generateRecoveryPhrase(String confirmHeader) {
         PasswordStorage storage = app.storage();
-        if (storage == null) {
+        if (storage == null || !app.confirmMasterPassword(confirmHeader)) {
             return;
         }
         List<String> phrase;

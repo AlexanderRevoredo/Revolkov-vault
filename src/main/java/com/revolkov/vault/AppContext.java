@@ -193,4 +193,9 @@ interface AppContext {
 
     /** Faixa "esta senha também é usada em …" depois de salvar. */
     void warnDuplicatePassword(String service, String otherServices);
+
+    // --- Windows Hello ---
+
+    /** A ponte com o Windows Hello (ver HelloUnlock). */
+    com.revolkov.vault.service.HelloUnlock.Bridge hello();
 }

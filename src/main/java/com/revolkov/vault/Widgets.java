@@ -138,6 +138,21 @@ final class Widgets {
         return mono;
     }
 
+    /**
+     * Rótulo INVISÍVEL ligado a um campo, para o leitor de tela anunciar o
+     * nome dele. Em campos de texto e seletores, a UI Automation do Windows
+     * (Narrador) só usa o rótulo ligado (labelFor) — setAccessibleText e o
+     * texto de exemplo não viram nome. Quem chama põe o rótulo no layout,
+     * perto do campo; ele não ocupa espaço.
+     */
+    static Label screenReaderLabel(String name, Node target) {
+        Label l = new Label(name);
+        l.setLabelFor(target);
+        l.setVisible(false);
+        l.setManaged(false);
+        return l;
+    }
+
     /** Abre no navegador um endereço já validado por {@link SiteUrl#browsable}. */
     static void openExternal(java.net.URI uri) {
         try {

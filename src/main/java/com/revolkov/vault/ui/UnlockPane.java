@@ -26,6 +26,7 @@ public final class UnlockPane extends VBox {
     private final TextField revealed = new TextField();
     private final Button eye = new Button();
     private final Button submit;
+    private final Button hello;
     private final Hyperlink recovery;
     private final Hyperlink help;
     private final Label feedback = new Label();
@@ -108,7 +109,14 @@ public final class UnlockPane extends VBox {
         help.getStyleClass().add("unlock-help-link");
         VBox links = new VBox(4, recovery, help);
         links.setAlignment(Pos.CENTER);
-        VBox actions = new VBox(16, submit, links);
+        // Windows Hello: só aparece quando está ligado e disponível (ver showHello).
+        hello = new Button(text.apply("unlock.hello"));
+        hello.setId("unlock-hello");
+        hello.getStyleClass().addAll("button-secondary", "unlock-hello");
+        hello.setMaxWidth(Double.MAX_VALUE);
+        hello.setVisible(false);
+        hello.setManaged(false);
+        VBox actions = new VBox(16, new VBox(10, submit, hello), links);
         VBox form = new VBox(0, password, feedback, actions);
         form.setMaxWidth(Double.MAX_VALUE);
         getChildren().addAll(heading, form);
@@ -177,6 +185,7 @@ public final class UnlockPane extends VBox {
         eye.setDisable(disabled);
         submit.setDisable(disabled);
         submit.setText(text.apply(busy ? "unlock.busy" : "unlock.action"));
+        hello.setDisable(busy);
         recovery.setDisable(busy);
         help.setDisable(busy);
     }
@@ -185,7 +194,14 @@ public final class UnlockPane extends VBox {
         Platform.runLater(() -> activeField().requestFocus());
     }
 
+    /** Mostra (ou esconde) o botão "Desbloquear com Windows Hello". */
+    public void showHello(boolean show) {
+        hello.setVisible(show);
+        hello.setManaged(show);
+    }
+
     public Button submitButton() { return submit; }
+    public Button helloButton() { return hello; }
     public Hyperlink recoveryLink() { return recovery; }
     public Hyperlink helpLink() { return help; }
 }

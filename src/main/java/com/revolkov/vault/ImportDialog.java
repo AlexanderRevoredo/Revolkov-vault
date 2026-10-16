@@ -172,11 +172,15 @@ final class ImportDialog {
         mapGrid.getColumnConstraints().addAll(lc, fc);
         int gr = 0;
         for (Field f : mappable) {
-            mapGrid.addRow(gr++, new Label(app.text(fieldLabelKey(f)) + ":"), combos.get(f));
+            Label mapLabel = new Label(app.text(fieldLabelKey(f)) + ":");
+            mapLabel.setLabelFor(combos.get(f)); // o leitor de tela anuncia "Senha:", "Conta:"...
+            mapGrid.addRow(gr++, mapLabel, combos.get(f));
         }
 
+        Label sourceLabel = new Label(app.text("import.source"));
+        sourceLabel.setLabelFor(presetCombo);
         VBox content = new VBox(12,
-                new HBox(8, new Label(app.text("import.source")), presetCombo),
+                new HBox(8, sourceLabel, presetCombo),
                 mapGrid,
                 countLabel,
                 preview,

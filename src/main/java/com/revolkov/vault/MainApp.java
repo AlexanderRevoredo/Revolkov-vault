@@ -135,6 +135,8 @@ public class MainApp extends Application implements AppContext {
     // Janelas da senha mestre e o caminho até o cofre ficar aberto.
     private final MasterPasswordDialogs masterDialogs = new MasterPasswordDialogs(this);
     private final VaultOpening vaultOpening = new VaultOpening(this, masterDialogs);
+    // Windows Hello (auxiliar revolkov-hello.exe); sem ele, o recurso não aparece.
+    private final com.revolkov.vault.service.WindowsHelloBridge hello = new com.revolkov.vault.service.WindowsHelloBridge();
 
     // Auto-lock por inatividade (ver armIdleLock / autoLock).
     private javafx.animation.Timeline idleTick;
@@ -516,7 +518,10 @@ public class MainApp extends Application implements AppContext {
                         TrialGate.formatExpiry(trialStatus.expiresAt(), language))
                 : APP_NAME);
         primaryStage.setMinWidth(900);
-        primaryStage.setMinHeight(600);
+        // 520 e não 600: num notebook 1366x768 com escala de 125%, a área útil
+        // acima da barra de tarefas tem uns 574 de altura; com 600 a janela
+        // não cabia inteira. O layout continua utilizável com 520 (as páginas rolam).
+        primaryStage.setMinHeight(520);
         loadIcon(primaryStage);
         // Fechar pelo X com o formulário alterado: mesma pergunta de trocar de
         // credencial (salvar / descartar / cancelar). Cancelar mantém a janela.
@@ -951,7 +956,10 @@ public class MainApp extends Application implements AppContext {
         refreshFilterChoices();
         applyVaultFilter();
 
-        vaultListCol = new VBox(10, new HBox(8, searchField, sortCombo), filterCombo, credentialList);
+        vaultListCol = new VBox(10, new HBox(8, searchField, sortCombo,
+                Widgets.screenReaderLabel(tr("vault.search"), searchField),
+                Widgets.screenReaderLabel(tr("sort.label"), sortCombo)),
+                filterCombo, Widgets.screenReaderLabel(tr("filter.label"), filterCombo), credentialList);
         VBox.setVgrow(credentialList, Priority.ALWAYS);
         vaultListCol.getStyleClass().add("list-column");
         vaultListCol.setPrefWidth(340);
@@ -1322,7 +1330,7 @@ public class MainApp extends Application implements AppContext {
         error.setWrapText(true);
         error.setMaxWidth(380);
         error.getStyleClass().add("error-label");
-        dialog.getDialogPane().setContent(new VBox(10, field, error));
+        dialog.getDialogPane().setContent(new VBox(10, field, error, Widgets.screenReaderLabel(tr("prompt.master"), field)));
         ButtonType okType = new ButtonType(tr("button.open"), ButtonBar.ButtonData.OK_DONE);
         ButtonType cancelType = new ButtonType(tr("button.cancel"), ButtonBar.ButtonData.CANCEL_CLOSE);
         dialog.getDialogPane().getButtonTypes().addAll(okType, cancelType);
@@ -2247,6 +2255,8 @@ public class MainApp extends Application implements AppContext {
     @Override
     public void vaultRestored(PasswordStorage restored) {
         storage = restored;
+        // O cofre restaurado tem outra chave: o atalho do Windows Hello não vale para ele.
+        com.revolkov.vault.service.HelloUnlock.disable(hello);
         entries.setAll(restored.loadAll());
         // As credenciais antigas (reveladas nesta sessão) não existem
         // mais como objetos na lista nova — IdentityHashMap nunca ia
@@ -2403,5 +2413,10 @@ public class MainApp extends Application implements AppContext {
     @Override
     public void setStorage(PasswordStorage opened) {
         storage = opened;
+    }
+
+    @Override
+    public com.revolkov.vault.service.HelloUnlock.Bridge hello() {
+        return hello;
     }
 }

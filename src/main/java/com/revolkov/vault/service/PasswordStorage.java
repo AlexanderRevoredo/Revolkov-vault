@@ -442,6 +442,37 @@ public class PasswordStorage {
         return storage;
     }
 
+    /**
+     * Abre o vault.dat atual com a dek já desembrulhada por outro meio — o
+     * Windows Hello (ver HelloUnlock). Confere que essa dek abre ESTE cofre
+     * (outro cofre, como um backup restaurado depois de ativar o Hello, tem
+     * outra dek): se não abrir, WrongPasswordException. Sem cair para o
+     * vault.bak e sem migrar KDF: isso fica para a senha mestre.
+     */
+    static PasswordStorage unlockWithDek(byte[] dekBytes)
+            throws VaultCrypto.WrongPasswordException, VaultFileException {
+        Path dir = defaultDirectory();
+        byte[] fileBytes;
+        try {
+            fileBytes = Files.readAllBytes(dir.resolve("vault.dat"));
+        } catch (IOException e) {
+            throw new VaultFileException(VaultFileException.Reason.IO, String.valueOf(e.getMessage()), e);
+        }
+        if (!isV2(fileBytes)) {
+            throw new VaultCrypto.WrongPasswordException();
+        }
+        VaultFileV2 parsed = parseV2(fileBytes);
+        SecretKey dek = new SecretKeySpec(dekBytes, "AES");
+        VaultCrypto.decrypt(parsed.payload(), dek); // dek de outro cofre: WrongPasswordException
+        requireReadableContent(parsed.payload(), dek);
+        return new PasswordStorage(dir, dek, parsed.passwordSlot(), parsed.recoverySlot(), null, parsed.payload());
+    }
+
+    /** Cópia da dek, só para HelloUnlock embrulhá-la (quem chama zera o array). */
+    byte[] dekCopy() {
+        return dek.getEncoded();
+    }
+
     /*
      * Formato interno v3 (uma linha JSON por credencial, com identificador e
      * datas — ver PasswordEntry.toJsonLine). Abrir um cofre NÃO regrava nada:
@@ -750,6 +781,19 @@ public class PasswordStorage {
      */
     public boolean matchesPassword(char[] candidate) {
         SecretKey derived = VaultCrypto.deriveKey(candidate, passwordSlot.salt(), passwordSlot.params());
+        if (passwordWrapKey == null) {
+            // Cofre aberto pelo Windows Hello (unlockWithDek): não há chave da
+            // senha em memória para comparar. Confere desembrulhando a dek pelo
+            // slot da senha — e, se abrir, guarda a chave para as próximas vezes.
+            try {
+                byte[] dekBytes = VaultCrypto.decryptBytes(passwordSlot.wrappedDek(), derived);
+                Arrays.fill(dekBytes, (byte) 0);
+                passwordWrapKey = derived;
+                return true;
+            } catch (VaultCrypto.WrongPasswordException e) {
+                return false;
+            }
+        }
         // getEncoded() devolve uma CÓPIA NOVA a cada chamada. Sem zerar, cada
         // confirmação de senha deixava duas cópias da chave AES soltas no heap.
         byte[] esperada = passwordWrapKey.getEncoded();
@@ -942,8 +986,20 @@ public class PasswordStorage {
          * Confirma a recuperação: embrulha a MESMA dek com a senha mestre
          * nova (a frase de recuperação continua valendo, para o caso de
          * esquecer de novo) e grava o cofre já pronto pra uso normal.
+         *
+         * Duas gravações, como em rewriteKeepingContentInvalidatingBackup:
+         *  - a 1ª põe a senha nova no vault.dat. Se ELA falha, lança
+         *    IOException e nada mudou no disco — o cofre continua abrindo
+         *    com a frase, e dá para tentar de novo (este objeto continua
+         *    valendo);
+         *  - a 2ª só renova o vault.bak. Se só ela falha, a senha nova JÁ
+         *    vale: devolve o cofre normalmente e registra no log. O vault.bak
+         *    antigo abre só com a senha esquecida ou a frase, e o próximo
+         *    salvamento o renova de qualquer jeito.
+         *
+         * @throws IOException a senha nova não foi gravada (nada mudou)
          */
-        public PasswordStorage finishWithNewMasterPassword(char[] newMasterPassword) {
+        public PasswordStorage finishWithNewMasterPassword(char[] newMasterPassword) throws IOException {
             byte[] salt = VaultCrypto.randomBytes(VaultCrypto.SALT_LENGTH);
             VaultCrypto.KdfParams params = VaultCrypto.KdfParams.current();
             SecretKey wrapKey = VaultCrypto.deriveKey(newMasterPassword, salt, params);
@@ -952,10 +1008,11 @@ public class PasswordStorage {
             Arrays.fill(dekBytes, (byte) 0);
             Slot passwordSlot = new Slot(params, salt, wrappedDek);
             PasswordStorage storage = new PasswordStorage(dir, dek, passwordSlot, recoverySlot, wrapKey, payload);
+            storage.rewriteKeepingContent(); // falhou aqui: nada mudou no disco
             try {
-                storage.rewriteKeepingContentInvalidatingBackup();
+                storage.rewriteKeepingContent(); // renova o vault.bak
             } catch (IOException e) {
-                throw new UncheckedIOException(e);
+                AppLog.plain("senha mestre nova gravada, mas o vault.bak não foi renovado", e);
             }
             return storage;
         }

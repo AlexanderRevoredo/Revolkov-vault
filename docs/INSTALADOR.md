@@ -49,8 +49,8 @@ Resultado: `dist\REVOLKOV VAULT-<versão>.exe`.
 As entradas são fixas (versões das ferramentas e bibliotecas, versão do produto, UpgradeCode, pasta de entrada limpa), então o mesmo commit gera o mesmo app. O `.exe` **não** sai idêntico byte a byte de um build para outro: o `jpackage`/WiX gravam datas dentro do instalador. Para identificar um release:
 
 ```powershell
-Get-FileHash ".\dist\REVOLKOV VAULT-1.8.0.exe" -Algorithm SHA256
-git tag v1.8.0
+Get-FileHash ".\dist\REVOLKOV VAULT-1.9.2.exe" -Algorithm SHA256
+git tag v1.9.2
 ```
 
 Publique o SHA-256 junto com o instalador na página de Releases.

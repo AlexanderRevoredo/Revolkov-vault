@@ -286,7 +286,7 @@ final class BackupActions {
         field.setPromptText(app.text("prompt.master"));
         Label error = new Label();
         error.getStyleClass().add("error-label");
-        VBox content = new VBox(10, field, error);
+        VBox content = new VBox(10, field, error, Widgets.screenReaderLabel(app.text("prompt.master"), field));
         dialog.getDialogPane().setContent(content);
 
         ButtonType okType = new ButtonType(app.text("button.restore"), ButtonBar.ButtonData.OK_DONE);
@@ -384,7 +384,7 @@ final class BackupActions {
         error.setWrapText(true);
         error.setMaxWidth(380);
         error.getStyleClass().add("error-label");
-        dialog.getDialogPane().setContent(new VBox(10, help, field, error));
+        dialog.getDialogPane().setContent(new VBox(10, help, field, error, Widgets.screenReaderLabel(app.text("prompt.master"), field)));
         ButtonType okType = new ButtonType(app.text("verify.button"), ButtonBar.ButtonData.OK_DONE);
         ButtonType cancelType = new ButtonType(app.text("button.cancel"), ButtonBar.ButtonData.CANCEL_CLOSE);
         dialog.getDialogPane().getButtonTypes().addAll(okType, cancelType);

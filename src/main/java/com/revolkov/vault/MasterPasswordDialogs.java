@@ -1,6 +1,7 @@
 package com.revolkov.vault;
 
 import com.revolkov.vault.service.AppLog;
+import com.revolkov.vault.service.HelloUnlock;
 import com.revolkov.vault.service.MasterPasswordPolicy;
 import com.revolkov.vault.service.PasswordStorage;
 import com.revolkov.vault.service.PasswordStrengthEvaluator;
@@ -68,7 +69,8 @@ final class MasterPasswordDialogs {
         error.getStyleClass().add("error-label");
         error.setWrapText(true);
         error.setMaxWidth(380);
-        VBox content = new VBox(10, pass1, masterStrengthMeter(pass1), pass2, error);
+        VBox content = new VBox(10, pass1, masterStrengthMeter(pass1), pass2, error,
+                Widgets.screenReaderLabel(app.text("prompt.master"), pass1), Widgets.screenReaderLabel(app.text("prompt.master.confirm"), pass2));
         dialog.getDialogPane().setContent(content);
 
         ButtonType okType = new ButtonType(app.text("button.register"), ButtonBar.ButtonData.OK_DONE);
@@ -196,7 +198,10 @@ final class MasterPasswordDialogs {
         error.getStyleClass().add("error-label");
         error.setWrapText(true);
         error.setMaxWidth(380);
-        VBox content = new VBox(10, current, pass1, masterStrengthMeter(pass1), pass2, backupWarning, error);
+        VBox content = new VBox(10, current, pass1, masterStrengthMeter(pass1), pass2, backupWarning, error,
+                Widgets.screenReaderLabel(app.text("security.changepw.current"), current),
+                Widgets.screenReaderLabel(app.text("security.changepw.new"), pass1),
+                Widgets.screenReaderLabel(app.text("security.changepw.confirm"), pass2));
         dialog.getDialogPane().setContent(content);
 
         ButtonType okType = new ButtonType(app.text("security.changepw.action"), ButtonBar.ButtonData.OK_DONE);
@@ -253,6 +258,12 @@ final class MasterPasswordDialogs {
             return;
         }
         UserPreferences.markBackupPendingIfNeeded();
+        // A senha mestre mudou (talvez porque alguém a descobriu): o atalho do
+        // Windows Hello, que abre a MESMA chave do cofre, é desligado junto.
+        boolean helloWasOn = HelloUnlock.isEnabled();
+        if (helloWasOn) {
+            HelloUnlock.disable(app.hello());
+        }
         // Com o backup automático ligado, a cópia mais nova da pasta passa a
         // ser uma que abre com a senha NOVA — sem esperar o próximo bloqueio.
         String autoNote = new BackupActions(app).afterAccessChange();
@@ -260,7 +271,8 @@ final class MasterPasswordDialogs {
         app.styleDialog(done);
         done.setTitle(app.text("security.changepw.title"));
         done.setHeaderText(app.text("security.changepw.done.header"));
-        Dialogs.setWrappingContent(done, app.text("security.changepw.done.body") + (autoNote.isEmpty() ? "" : "\n\n" + autoNote));
+        Dialogs.setWrappingContent(done, app.text("security.changepw.done.body") + (autoNote.isEmpty() ? "" : "\n\n" + autoNote)
+                + (helloWasOn ? "\n\n" + app.text("hello.disabled.changepw") : ""));
         ButtonType backupNow = new ButtonType(app.text("security.changepw.backup.now"), ButtonBar.ButtonData.OK_DONE);
         ButtonType later = new ButtonType(app.text("security.changepw.backup.later"), ButtonBar.ButtonData.CANCEL_CLOSE);
         done.getButtonTypes().setAll(backupNow, later);
@@ -289,7 +301,7 @@ final class MasterPasswordDialogs {
         field.setPromptText(app.text("prompt.master"));
         Label error = new Label();
         error.getStyleClass().add("error-label");
-        VBox content = new VBox(10, field, error);
+        VBox content = new VBox(10, field, error, Widgets.screenReaderLabel(app.text("prompt.master"), field));
         dialog.getDialogPane().setContent(content);
 
         ButtonType okType = new ButtonType(app.text("button.confirm"), ButtonBar.ButtonData.OK_DONE);

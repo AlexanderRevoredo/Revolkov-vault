@@ -2,6 +2,7 @@ package com.revolkov.vault;
 
 import com.revolkov.vault.model.PasswordEntry;
 import com.revolkov.vault.service.ClipboardGuard;
+import com.revolkov.vault.service.HelloUnlock;
 import com.revolkov.vault.service.UserPreferences;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
@@ -42,6 +43,10 @@ final class SettingsPage {
                 app.fieldBlock(app.text("settings.clipboard"), clipboard()),
                 app.fieldBlock(app.text("settings.list"), listAccount()),
                 app.fieldBlock(app.text("totp.title"), totp()));
+        // Só onde o Windows Hello está configurado e o auxiliar existe.
+        if (app.hello().available()) {
+            box.getChildren().add(app.fieldBlock(app.text("settings.hello"), windowsHello()));
+        }
         return box;
     }
 
@@ -172,6 +177,64 @@ final class SettingsPage {
         UserPreferences.markBackupPendingIfNeeded();
         app.navigate("settings");
         app.status(app.text("totp.cleared"), true);
+    }
+
+    /**
+     * "Desbloquear com Windows Hello": ligar pede a senha mestre e depois o
+     * Hello (PIN, rosto ou digital); desligar não pede nada (só tira um acesso).
+     */
+    private Region windowsHello() {
+        CheckBox on = new CheckBox(app.text("settings.hello.enable"));
+        on.setWrapText(true);
+        on.setSelected(HelloUnlock.isEnabled());
+        boolean[] reverting = {false};
+        Runnable revert = () -> {
+            reverting[0] = true;
+            on.setSelected(!on.isSelected());
+            reverting[0] = false;
+        };
+        on.selectedProperty().addListener((o, was, enable) -> {
+            if (reverting[0]) {
+                return;
+            }
+            if (!enable) {
+                HelloUnlock.disable(app.hello());
+                app.status(app.text("settings.hello.off"), true);
+                return;
+            }
+            if (app.storage() == null || !app.confirmMasterPassword(app.text("confirm.header.hello.enable"))) {
+                revert.run();
+                return;
+            }
+            on.setDisable(true);
+            com.revolkov.vault.service.PasswordStorage storage = app.storage();
+            javafx.concurrent.Task<Void> task = new javafx.concurrent.Task<>() {
+                @Override
+                protected Void call() throws Exception {
+                    HelloUnlock.enable(storage, app.hello(), System.currentTimeMillis());
+                    return null;
+                }
+            };
+            task.setOnSucceeded(e -> {
+                on.setDisable(false);
+                app.status(app.text("settings.hello.on"), true);
+            });
+            task.setOnFailed(e -> {
+                on.setDisable(false);
+                revert.run();
+                Throwable failure = task.getException();
+                boolean canceled = failure instanceof HelloUnlock.HelloException he
+                        && he.reason() == HelloUnlock.HelloException.Reason.CANCELED;
+                if (!canceled) {
+                    com.revolkov.vault.service.AppLog.plain("Windows Hello não foi ligado", failure);
+                }
+                app.status(app.text(canceled ? "settings.hello.canceled" : "settings.hello.failed"), false);
+            });
+            Thread worker = new Thread(task, "hello-enable");
+            worker.setDaemon(true);
+            worker.start();
+        });
+        return new VBox(6, on, help("settings.hello.help"));
     }
 
     private Label help(String key) {
