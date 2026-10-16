@@ -1,0 +1,203 @@
+{
+  "extName": {
+    "message": "REVOLKOV VAULT"
+  },
+  "extDescription": {
+    "message": "Connects your browser to your REVOLKOV VAULT, on this computer only."
+  },
+  "stateChecking": {
+    "message": "Checking..."
+  },
+  "stateUnlocked": {
+    "message": "Vault unlocked"
+  },
+  "stateLocked": {
+    "message": "Vault locked"
+  },
+  "stateAppClosed": {
+    "message": "App closed"
+  },
+  "stateRefused": {
+    "message": "Connection refused"
+  },
+  "stateHostMissing": {
+    "message": "App component not found"
+  },
+  "stateTimeout": {
+    "message": "No answer from the app"
+  },
+  "stateError": {
+    "message": "Unexpected error"
+  },
+  "hintLocked": {
+    "message": "Unlock the vault in the REVOLKOV VAULT app."
+  },
+  "hintAppClosed": {
+    "message": "Open REVOLKOV VAULT and turn on Settings › Browser › Browser integration."
+  },
+  "hintRefused": {
+    "message": "The app did not recognize this extension. Use the official REVOLKOV VAULT extension."
+  },
+  "hintHostMissing": {
+    "message": "REVOLKOV VAULT is not registered with this browser. Install the app (or run the native host registration) and restart the browser."
+  },
+  "hintTimeout": {
+    "message": "The app did not answer in time. Try again."
+  },
+  "hintError": {
+    "message": "Try again. If it keeps happening, restart the browser."
+  },
+  "retry": {
+    "message": "Check again"
+  },
+  "appVersion": {
+    "message": "App version $VERSION$",
+    "placeholders": {
+      "version": {
+        "content": "$1",
+        "example": "1.9.2"
+      }
+    }
+  },
+  "hintNotPaired": {
+    "message": "This extension is not paired with the app yet. Pairing is done once: you check a 6-digit code in the app."
+  },
+  "hintPaired": {
+    "message": "Secure connection with the app: this extension is paired."
+  },
+  "hintRevoked": {
+    "message": "The app removed this extension's pairing. Pair again to continue."
+  },
+  "pairButton": {
+    "message": "Pair with the app"
+  },
+  "pairAgain": {
+    "message": "Try pairing again"
+  },
+  "pairWaitTitle": {
+    "message": "Confirm in the app"
+  },
+  "pairWaitHint": {
+    "message": "In REVOLKOV VAULT, check that this same code appears and click Pair. Do not close this window."
+  },
+  "pairErrTitle": {
+    "message": "Pairing not completed"
+  },
+  "pairErrRefused": {
+    "message": "The pairing was refused in the app."
+  },
+  "pairErrTimeout": {
+    "message": "Nobody approved it in the app in time (2 minutes)."
+  },
+  "pairErrBusy": {
+    "message": "A pairing is already in progress, or one was just refused. Wait a few seconds."
+  },
+  "pairErrLocked": {
+    "message": "Unlock the vault in the app and try again."
+  },
+  "pairErrTooMany": {
+    "message": "The app already has the maximum number of paired extensions. Remove one in Settings › Browser."
+  },
+  "pairErrProof": {
+    "message": "The pairing check failed. Nothing was saved; try again."
+  },
+  "pairErrOther": {
+    "message": "Something went wrong. Nothing was saved; try again."
+  },
+  "pairedNote": {
+    "message": "Paired"
+  },
+  "stateSessionError": {
+    "message": "Secure connection failed"
+  },
+  "hintSessionError": {
+    "message": "Could not open the secure connection with the app. Try again; if it keeps failing, undo the pairing and pair again."
+  },
+  "unpairButton": {
+    "message": "Undo pairing in this extension"
+  },
+  "hintNoSite": {
+    "message": "Open a website's login page to see its logins."
+  },
+  "hintFindError": {
+    "message": "Could not look up the logins for this site. Try again."
+  },
+  "hintNoLogins": {
+    "message": "No logins saved for $HOST$. The login's \"Website\" field in the app must be this address.",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "accounts.google.com"
+      }
+    }
+  },
+  "hintPickLogin": {
+    "message": "Logins for $HOST$. Click one to fill in:",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "accounts.google.com"
+      }
+    }
+  },
+  "fillTitle": {
+    "message": "Fill in with $HOST$",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "accounts.google.com"
+      }
+    }
+  },
+  "fillDone": {
+    "message": "Filled in: $HOST$.",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "accounts.google.com"
+      }
+    }
+  },
+  "fillDoneUserOnly": {
+    "message": "Only the username was filled in ($HOST$): there is no password field on this page.",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "accounts.google.com"
+      }
+    }
+  },
+  "fillErrChanged": {
+    "message": "The page changed since the list was opened. Open the extension again."
+  },
+  "fillErrNoField": {
+    "message": "No login fields found on this page."
+  },
+  "fillErrNotFound": {
+    "message": "That login no longer applies to this site (it was changed or removed in the app)."
+  },
+  "fillErrOther": {
+    "message": "Could not fill in. Try again."
+  },
+  "cmdFill": {
+    "message": "Fill in login on this page"
+  },
+  "menuFill": {
+    "message": "Fill in with REVOLKOV VAULT"
+  },
+  "badgeChoose": {
+    "message": "There is more than one login for this site: click here to choose."
+  },
+  "badgeOpenPopup": {
+    "message": "Could not fill in directly: click here to see why."
+  },
+  "tipShortcut": {
+    "message": "Tip: $KEY$ fills in without opening this window (or right-click the field).",
+    "placeholders": {
+      "key": {
+        "content": "$1",
+        "example": "Ctrl+Shift+L"
+      }
+    }
+  }
+}

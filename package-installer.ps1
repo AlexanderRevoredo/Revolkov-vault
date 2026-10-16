@@ -65,7 +65,14 @@ foreach ($jar in $depJars) {
 # Auxiliar do Windows Hello (revolkov-hello.exe): vai para a pasta do app, ao
 # lado dos .jar, onde o WindowsHelloBridge o procura. Sem ele, o recurso some.
 & (Join-Path $projectRoot "build-hello.ps1") -OutDir $inputDir
-& (Join-Path $jdkBin "jpackage.exe") --type exe --name "REVOLKOV VAULT" --app-version $Version --vendor "Revolkov" --description "Cofre local de credenciais" --input $inputDir --main-jar "revolkov-vault.jar" --main-class com.revolkov.vault.Launcher --icon (Join-Path $classes "icons\revolkov.ico") --resource-dir $resources --temp $temp --dest $dist --win-menu --win-shortcut --win-dir-chooser --win-upgrade-uuid "F09C216E-2F35-4A80-A093-56815FB1D3E7"
+# Relé da extensão do navegador: um segundo executável (revolkov-bridge.exe)
+# ao lado do REVOLKOV VAULT.exe. O app registra esse .exe nos navegadores
+# quando a integração é ligada (ver bridge.HostRegistration).
+# Nome diferente do executável de propósito: na pasta de recursos, o jpackage
+# lê "<executável>.properties" como modelo de informações de versão.
+$bridgeLauncher = Join-Path $resources "bridge-launcher.properties"
+if (-not (Test-Path $bridgeLauncher)) { throw "bridge-launcher.properties não encontrado em packaging-resources." }
+& (Join-Path $jdkBin "jpackage.exe") --type exe --name "REVOLKOV VAULT" --app-version $Version --vendor "Revolkov" --description "Cofre local de credenciais" --input $inputDir --main-jar "revolkov-vault.jar" --main-class com.revolkov.vault.Launcher --icon (Join-Path $classes "icons\revolkov.ico") --resource-dir $resources --temp $temp --dest $dist --win-menu --win-shortcut --win-dir-chooser --win-upgrade-uuid "F09C216E-2F35-4A80-A093-56815FB1D3E7" --add-launcher "revolkov-bridge=$bridgeLauncher"
 if ($LASTEXITCODE -ne 0) { throw "Falha ao gerar o instalador." }
 
 Write-Host "Instalador gerado: $(Join-Path $dist ("REVOLKOV VAULT-" + $Version + ".exe"))"

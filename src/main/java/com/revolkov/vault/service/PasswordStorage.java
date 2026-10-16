@@ -1148,6 +1148,44 @@ public class PasswordStorage {
     }
 
     // ------------------------------------------------------------------
+    // Extensões de navegador pareadas (ver BrowserPairing)
+    // ------------------------------------------------------------------
+
+    /** As extensões pareadas com este cofre, na ordem gravada. Linhas estragadas são ignoradas. */
+    public List<BrowserPairing> browserPairings() {
+        List<BrowserPairing> out = new ArrayList<>();
+        for (String line : metaLines(currentContent())) {
+            BrowserPairing.fromLine(line).ifPresent(out::add);
+        }
+        return out;
+    }
+
+    /**
+     * Grava a lista de pareamentos, substituindo a anterior por inteiro
+     * (lista vazia = nenhuma extensão pareada). Credenciais e outros
+     * metadados ficam como estão. Se a gravação falhar, nada muda.
+     */
+    public synchronized void saveBrowserPairings(List<BrowserPairing> pairings) throws IOException {
+        if (pairings.size() > BrowserPairing.MAX_PAIRINGS) {
+            throw new IllegalArgumentException("pareamentos demais");
+        }
+        List<String> entryLines = new ArrayList<>();
+        List<String> meta = new ArrayList<>();
+        for (String line : currentContent().split("\n")) {
+            if (line.isBlank()) {
+                continue;
+            }
+            if (!isMetaLine(line)) {
+                entryLines.add(line);
+            } else if (!line.startsWith(BrowserPairing.LINE_PREFIX)) {
+                meta.add(line);
+            }
+        }
+        pairings.forEach(p -> meta.add(p.toLine()));
+        writeContent(joinContent(entryLines, meta));
+    }
+
+    // ------------------------------------------------------------------
     // Backup com registro (ver BackupRecord)
     // ------------------------------------------------------------------
 

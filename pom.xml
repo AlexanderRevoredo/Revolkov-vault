@@ -14,7 +14,7 @@
          arquivo. Formato x.y.z só com números: é o que o instalador do Windows
          (jpackage/MSI) aceita — e cada instalador novo precisa de um número
          MAIOR que o anterior, ou o Windows ignora a atualização. -->
-    <version>1.9.2</version>
+    <version>1.10.0</version>
 
     <!-- "Variáveis" reutilizadas mais abaixo no arquivo (com ${nome}). Manter a
          versão do JavaFX aqui, numa única linha, evita ter que trocar o número

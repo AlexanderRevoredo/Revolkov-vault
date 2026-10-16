@@ -264,6 +264,8 @@ final class MasterPasswordDialogs {
         if (helloWasOn) {
             HelloUnlock.disable(app.hello());
         }
+        // Pelo mesmo motivo, as extensões de navegador pareadas saem: pareie de novo.
+        boolean bridgeRevoked = app.browserPairings().revokeAll();
         // Com o backup automático ligado, a cópia mais nova da pasta passa a
         // ser uma que abre com a senha NOVA — sem esperar o próximo bloqueio.
         String autoNote = new BackupActions(app).afterAccessChange();
@@ -272,7 +274,8 @@ final class MasterPasswordDialogs {
         done.setTitle(app.text("security.changepw.title"));
         done.setHeaderText(app.text("security.changepw.done.header"));
         Dialogs.setWrappingContent(done, app.text("security.changepw.done.body") + (autoNote.isEmpty() ? "" : "\n\n" + autoNote)
-                + (helloWasOn ? "\n\n" + app.text("hello.disabled.changepw") : ""));
+                + (helloWasOn ? "\n\n" + app.text("hello.disabled.changepw") : "")
+                + (bridgeRevoked ? "\n\n" + app.text("bridge.revoked.changepw") : ""));
         ButtonType backupNow = new ButtonType(app.text("security.changepw.backup.now"), ButtonBar.ButtonData.OK_DONE);
         ButtonType later = new ButtonType(app.text("security.changepw.backup.later"), ButtonBar.ButtonData.CANCEL_CLOSE);
         done.getButtonTypes().setAll(backupNow, later);

@@ -1,0 +1,122 @@
+/* Mesmas cores do app (style.css / light.css): escuro por padrão, claro se o sistema pedir. */
+:root {
+  --bg: #0b0f1a;
+  --card: #131a2a;
+  --border: #1c2740;
+  --text: #e8ecf1;
+  --muted: #9aa4b6;
+  --accent: #3aa8ff;
+  --accent-fill: #2589e6;
+  --ok: #4ade80;
+  --warn: #ff8c42;
+  --bad: #f87171;
+  --idle: #8a94a6;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f4f6f9;
+    --card: #ffffff;
+    --border: #dfe4ec;
+    --text: #0f1828;
+    --muted: #4a5568;
+    --accent: #125c93;
+    --accent-fill: #0f6bb0;
+    --ok: #10682f;
+    --warn: #b5480f;
+    --bad: #b91c1c;
+    --idle: #5a6577;
+  }
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  width: 320px;
+  background: var(--bg);
+  color: var(--text);
+  font: 13.5px/1.45 "Segoe UI", system-ui, sans-serif;
+}
+header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.brand { font-weight: 700; letter-spacing: 0.04em; }
+main { padding: 14px; }
+.status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-weight: 700;
+  font-size: 15px;
+}
+.dot { width: 10px; height: 10px; border-radius: 50%; background: var(--idle); flex: none; }
+[data-state="unlocked"] .dot { background: var(--ok); }
+[data-state="locked"] .dot { background: var(--warn); }
+[data-state="refused"] .dot,
+[data-state="host-missing"] .dot,
+[data-state="error"] .dot { background: var(--bad); }
+.hint { color: var(--muted); margin: 10px 0 0; }
+.detail { color: var(--idle); font-size: 12px; margin: 6px 0 0; word-break: break-word; }
+button {
+  margin-top: 12px;
+  padding: 7px 14px;
+  border: 1.5px solid var(--accent);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+button:hover { background: color-mix(in srgb, var(--accent) 15%, transparent); }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button:disabled { opacity: 0.4; cursor: default; }
+[data-state="awaiting"] .dot { background: var(--accent); }
+.sas {
+  margin-top: 12px;
+  text-align: center;
+  font: 700 32px/1.2 Consolas, "Courier New", monospace;
+  letter-spacing: 0.08em;
+  color: var(--text);
+}
+.actions { display: flex; gap: 8px; flex-wrap: wrap; }
+button.primary { background: var(--accent-fill); border-color: var(--accent-fill); color: #fff; }
+button.primary:hover { background: var(--accent); }
+button.link {
+  display: block;
+  margin-top: 10px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-weight: 400;
+  font-size: 12px;
+  text-decoration: underline;
+}
+button.link:hover { background: none; color: var(--text); }
+[hidden] { display: none !important; }
+.logins { list-style: none; margin: 10px 0 0; padding: 0; max-height: 260px; overflow-y: auto; }
+.logins li + li { margin-top: 6px; }
+button.login {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--text);
+  text-align: left;
+}
+button.login:hover { border-color: var(--accent); background: var(--card); }
+.login-name { font-weight: 700; }
+.login-account { color: var(--muted); font-weight: 400; font-size: 12.5px; word-break: break-all; }

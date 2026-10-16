@@ -1,0 +1,203 @@
+{
+  "extName": {
+    "message": "REVOLKOV VAULT"
+  },
+  "extDescription": {
+    "message": "Conecta o navegador ao seu cofre REVOLKOV VAULT, só neste computador."
+  },
+  "stateChecking": {
+    "message": "Verificando..."
+  },
+  "stateUnlocked": {
+    "message": "Cofre aberto"
+  },
+  "stateLocked": {
+    "message": "Cofre bloqueado"
+  },
+  "stateAppClosed": {
+    "message": "App fechado"
+  },
+  "stateRefused": {
+    "message": "Conexão recusada"
+  },
+  "stateHostMissing": {
+    "message": "Componente do app não encontrado"
+  },
+  "stateTimeout": {
+    "message": "Sem resposta do app"
+  },
+  "stateError": {
+    "message": "Erro inesperado"
+  },
+  "hintLocked": {
+    "message": "Desbloqueie o cofre no app REVOLKOV VAULT."
+  },
+  "hintAppClosed": {
+    "message": "Abra o REVOLKOV VAULT e ligue Configurações › Navegador › Integração com o navegador."
+  },
+  "hintRefused": {
+    "message": "O app não reconheceu esta extensão. Use a extensão oficial do REVOLKOV VAULT."
+  },
+  "hintHostMissing": {
+    "message": "O REVOLKOV VAULT não está registrado neste navegador. Instale o app (ou rode o registro do host nativo) e reinicie o navegador."
+  },
+  "hintTimeout": {
+    "message": "O app não respondeu a tempo. Tente de novo."
+  },
+  "hintError": {
+    "message": "Tente de novo. Se continuar, reinicie o navegador."
+  },
+  "retry": {
+    "message": "Verificar de novo"
+  },
+  "appVersion": {
+    "message": "App versão $VERSION$",
+    "placeholders": {
+      "version": {
+        "content": "$1",
+        "example": "1.9.2"
+      }
+    }
+  },
+  "hintNotPaired": {
+    "message": "Esta extensão ainda não está pareada com o app. Parear é feito uma vez: você confere um código de 6 dígitos no app."
+  },
+  "hintPaired": {
+    "message": "Conexão segura com o app: esta extensão está pareada."
+  },
+  "hintRevoked": {
+    "message": "O app removeu o pareamento desta extensão. Pareie de novo para continuar."
+  },
+  "pairButton": {
+    "message": "Parear com o app"
+  },
+  "pairAgain": {
+    "message": "Tentar parear de novo"
+  },
+  "pairWaitTitle": {
+    "message": "Confirme no app"
+  },
+  "pairWaitHint": {
+    "message": "No REVOLKOV VAULT, confira se aparece este mesmo código e clique em Parear. Não feche esta janela."
+  },
+  "pairErrTitle": {
+    "message": "Pareamento não concluído"
+  },
+  "pairErrRefused": {
+    "message": "O pareamento foi recusado no app."
+  },
+  "pairErrTimeout": {
+    "message": "Ninguém aprovou no app a tempo (2 minutos)."
+  },
+  "pairErrBusy": {
+    "message": "Já há um pareamento em andamento, ou um acabou de ser recusado. Espere alguns segundos."
+  },
+  "pairErrLocked": {
+    "message": "Desbloqueie o cofre no app e tente de novo."
+  },
+  "pairErrTooMany": {
+    "message": "O app já tem o máximo de extensões pareadas. Remova alguma em Configurações › Navegador."
+  },
+  "pairErrProof": {
+    "message": "A verificação do pareamento falhou. Nada foi salvo; tente de novo."
+  },
+  "pairErrOther": {
+    "message": "Algo deu errado. Nada foi salvo; tente de novo."
+  },
+  "pairedNote": {
+    "message": "Pareada"
+  },
+  "stateSessionError": {
+    "message": "Conexão segura falhou"
+  },
+  "hintSessionError": {
+    "message": "Não foi possível abrir a conexão segura com o app. Tente de novo; se continuar, desfaça o pareamento e pareie outra vez."
+  },
+  "unpairButton": {
+    "message": "Desfazer pareamento nesta extensão"
+  },
+  "hintNoSite": {
+    "message": "Abra a página de login de um site para ver as credenciais dele."
+  },
+  "hintFindError": {
+    "message": "Não foi possível buscar as credenciais deste site. Tente de novo."
+  },
+  "hintNoLogins": {
+    "message": "Nenhuma credencial salva para $HOST$. O campo \"Site\" da credencial no app precisa ser este endereço.",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "accounts.google.com"
+      }
+    }
+  },
+  "hintPickLogin": {
+    "message": "Credenciais para $HOST$. Clique em uma para preencher:",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "accounts.google.com"
+      }
+    }
+  },
+  "fillTitle": {
+    "message": "Preencher com $HOST$",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "accounts.google.com"
+      }
+    }
+  },
+  "fillDone": {
+    "message": "Preenchido: $HOST$.",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "accounts.google.com"
+      }
+    }
+  },
+  "fillDoneUserOnly": {
+    "message": "Só o usuário foi preenchido ($HOST$): não achei o campo de senha nesta página.",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "accounts.google.com"
+      }
+    }
+  },
+  "fillErrChanged": {
+    "message": "A página mudou desde que a lista foi aberta. Abra a extensão de novo."
+  },
+  "fillErrNoField": {
+    "message": "Não achei campos de login nesta página."
+  },
+  "fillErrNotFound": {
+    "message": "Essa credencial não vale mais para este site (foi alterada ou removida no app)."
+  },
+  "fillErrOther": {
+    "message": "Não foi possível preencher. Tente de novo."
+  },
+  "cmdFill": {
+    "message": "Preencher login nesta página"
+  },
+  "menuFill": {
+    "message": "Preencher com REVOLKOV VAULT"
+  },
+  "badgeChoose": {
+    "message": "Há mais de uma credencial para este site: clique aqui para escolher."
+  },
+  "badgeOpenPopup": {
+    "message": "Não deu para preencher direto: clique aqui para ver o motivo."
+  },
+  "tipShortcut": {
+    "message": "Dica: $KEY$ preenche sem abrir esta janela (ou clique com o botão direito no campo).",
+    "placeholders": {
+      "key": {
+        "content": "$1",
+        "example": "Ctrl+Shift+L"
+      }
+    }
+  }
+}

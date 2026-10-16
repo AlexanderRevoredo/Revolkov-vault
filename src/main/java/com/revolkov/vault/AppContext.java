@@ -82,6 +82,18 @@ interface AppContext {
     /** Troca o idioma ("pt", "en", "es") e reconstrói a janela. */
     void changeLanguage(String code);
 
+    /** A integração com o navegador está ligada e o socket aberto. */
+    boolean browserBridgeRunning();
+
+    /** Liga/desliga a integração com o navegador (grava a escolha). false = ligar falhou. */
+    boolean setBrowserBridgeEnabled(boolean enabled);
+
+    /** Registro do componente nos navegadores: "off", "dev", "pending", "registered" ou "failed". */
+    String browserHostState();
+
+    /** Extensões de navegador pareadas com o cofre. */
+    BrowserPairings browserPairings();
+
     /** O prazo do bloqueio automático mudou: reinicia a contagem. */
     void autoLockChanged();
 

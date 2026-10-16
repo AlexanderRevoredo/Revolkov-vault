@@ -43,6 +43,7 @@ final class SettingsPage {
                 app.fieldBlock(app.text("settings.clipboard"), clipboard()),
                 app.fieldBlock(app.text("settings.list"), listAccount()),
                 app.fieldBlock(app.text("totp.title"), totp()));
+        box.getChildren().add(app.fieldBlock(app.text("settings.browser"), browserBridge()));
         // Só onde o Windows Hello está configurado e o auxiliar existe.
         if (app.hello().available()) {
             box.getChildren().add(app.fieldBlock(app.text("settings.hello"), windowsHello()));
@@ -235,6 +236,80 @@ final class SettingsPage {
             worker.start();
         });
         return new VBox(6, on, help("settings.hello.help"));
+    }
+
+    /**
+     * "Integração com o navegador": desligada por padrão. Ligar pede a senha
+     * mestre, como tudo que abre um caminho novo até o cofre; desligar não
+     * pede nada (só fecha o caminho).
+     */
+    private Region browserBridge() {
+        CheckBox on = new CheckBox(app.text("settings.browser.enable"));
+        on.setWrapText(true);
+        on.setSelected(app.browserBridgeRunning());
+        boolean[] reverting = {false};
+        on.selectedProperty().addListener((o, was, enable) -> {
+            if (reverting[0]) {
+                return;
+            }
+            boolean ok = !enable
+                    || (app.storage() != null && app.confirmMasterPassword(app.text("confirm.header.browser.enable")));
+            if (ok) {
+                ok = app.setBrowserBridgeEnabled(enable);
+            }
+            if (!ok) {
+                reverting[0] = true;
+                on.setSelected(was);
+                reverting[0] = false;
+                if (enable && app.storage() != null) {
+                    app.status(app.text("settings.browser.failed"), false);
+                }
+                return;
+            }
+            app.status(app.text(enable ? "settings.browser.on" : "settings.browser.off"), true);
+        });
+        VBox box = new VBox(6, on, help("settings.browser.help"));
+        String host = app.browserHostState();
+        if (app.browserBridgeRunning() && !"off".equals(host)) {
+            Label hostNote = help("settings.browser.host." + host);
+            if ("failed".equals(host)) {
+                hostNote.getStyleClass().add("changepw-warning");
+            }
+            box.getChildren().add(hostNote);
+        }
+        box.getChildren().add(pairedList());
+        return box;
+    }
+
+    /** Extensões pareadas com este cofre, cada uma com "Remover". */
+    private Region pairedList() {
+        Label title = new Label(app.text("settings.browser.paired.title"));
+        title.getStyleClass().add("field-label");
+        VBox list = new VBox(6, title);
+        List<com.revolkov.vault.service.BrowserPairing> pairings = app.browserPairings().current();
+        if (pairings.isEmpty()) {
+            list.getChildren().add(help("settings.browser.paired.none"));
+        }
+        for (com.revolkov.vault.service.BrowserPairing p : pairings) {
+            Label name = new Label(app.text("settings.browser.paired.item",
+                    app.browserPairings().browserName(p), p.label(), app.dateTime(p.createdAt())));
+            name.setWrapText(true);
+            javafx.scene.layout.HBox.setHgrow(name, javafx.scene.layout.Priority.ALWAYS);
+            name.setMaxWidth(Double.MAX_VALUE);
+            Button remove = new Button(app.text("settings.browser.paired.remove"));
+            remove.getStyleClass().add("button-secondary");
+            remove.setOnAction(e -> {
+                if (app.browserPairings().remove(p.id())) {
+                    app.status(app.text("settings.browser.paired.removed", p.label()), true);
+                    app.refreshIfShown("settings");
+                }
+            });
+            javafx.scene.layout.HBox row = new javafx.scene.layout.HBox(10, name, remove);
+            row.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+            list.getChildren().add(row);
+        }
+        list.setPadding(new javafx.geometry.Insets(8, 0, 0, 0));
+        return list;
     }
 
     private Label help(String key) {

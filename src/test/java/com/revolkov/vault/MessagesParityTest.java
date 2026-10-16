@@ -63,6 +63,12 @@ class MessagesParityTest {
                 }
             }
         }
+        // Estado do registro do componente nos navegadores (SettingsPage).
+        for (String state : new String[]{"dev", "pending", "registered", "failed"}) {
+            if (!pt.contains("settings.browser.host." + state)) {
+                missing.add("settings.browser.host." + state);
+            }
+        }
         assertTrue(missing.isEmpty(), "chaves ausentes: " + missing);
     }
 }

@@ -298,8 +298,9 @@ final class VaultOpening {
             try {
                 app.setStorage(recovered.finishWithNewMasterPassword(typed));
                 // Quem abriu pela frase trocou a senha mestre: o atalho do Hello
-                // (de antes) não deve continuar valendo.
+                // (de antes) não deve continuar valendo, nem as extensões pareadas.
                 HelloUnlock.disable(app.hello());
+                app.browserPairings().revokeAll();
                 return true;
             } catch (IOException | RuntimeException e) {
                 // A senha nova não foi gravada: o arquivo do cofre está como

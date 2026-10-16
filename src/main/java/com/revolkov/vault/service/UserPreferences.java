@@ -437,4 +437,17 @@ public class UserPreferences {
     public static void markRecoveryPhraseOffered() {
         write(RECOVERY_OFFERED_KEY, "true");
     }
+
+    // Integração com o navegador (extensão + relé, ver bridge.BridgeServer).
+    // DESLIGADA por padrão: ligada, o app abre um socket local que a extensão
+    // usa — é superfície de ataque a mais, então só com escolha explícita.
+    private static final String BROWSER_BRIDGE_KEY = "browser.bridge";
+
+    public static boolean loadBrowserBridgeEnabled() {
+        return "true".equals(read().getProperty(BROWSER_BRIDGE_KEY));
+    }
+
+    public static void saveBrowserBridgeEnabled(boolean enabled) {
+        write(BROWSER_BRIDGE_KEY, Boolean.toString(enabled));
+    }
 }

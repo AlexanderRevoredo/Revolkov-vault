@@ -1236,3 +1236,6 @@
 /* --- Contraste mínimo 4,5:1 (WCAG AA) nos textos secundários --- */
 .empty-hint, .reset-link, .reset-link:visited { -fx-text-fill: #8a94a6; }
 .detail-dates, .detail-value-placeholder { -fx-text-fill: #8a94a6; }
+
+/* Código de 6 dígitos do pareamento com a extensão do navegador (BrowserPairings). */
+.pair-code { -fx-text-fill: #f4f7fb; -fx-font-size: 30px; -fx-font-weight: bold; -fx-font-family: "Consolas", "Courier New", monospace; }

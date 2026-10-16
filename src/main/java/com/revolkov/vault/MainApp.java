@@ -32,6 +32,8 @@ import javafx.scene.layout.VBox;
 import javafx.stage.FileChooser;
 import javafx.stage.Stage;
 import javafx.util.Duration;
+import com.revolkov.vault.bridge.BridgeConfig;
+import com.revolkov.vault.bridge.BridgeServer;
 import com.revolkov.vault.model.PasswordEntry;
 import com.revolkov.vault.service.AppLog;
 import com.revolkov.vault.service.AutoBackup;
@@ -95,7 +97,17 @@ public class MainApp extends Application implements AppContext {
     // é feita (gerar senha, salvar em arquivo, etc.), só QUEM faz.
     // Só existe depois que o usuário digita a senha mestre: sem a chave
     // derivada dela, não há como ler nem gravar o cofre criptografado.
-    private PasswordStorage storage;
+    // volatile: a integração com o navegador (BridgeServer) lê "aberto ou
+    // bloqueado" de outra thread.
+    private volatile PasswordStorage storage;
+    // Porta local da extensão do navegador; null = integração desligada.
+    private BridgeServer bridgeServer;
+    // Registro do revolkov-bridge.exe nos navegadores: off / dev / pending / registered / failed.
+    private volatile String bridgeHostState = "off";
+    // Extensões pareadas (aprovação com código, lista, remoção).
+    private final BrowserPairings browserPairings = new BrowserPairings(this, this::dropBridgeConnections);
+    // Busca e preenchimento pedidos pela extensão (dentro da sessão cifrada).
+    private final BrowserFill browserFill = new BrowserFill(this);
     private final PasswordStrengthEvaluator strengthEvaluator = new PasswordStrengthEvaluator();
     // Cliente da verificação de senhas vazadas (Have I Been Pwned). Só é
     // acionado quando o usuário pede — nada de rede na inicialização, a menos
@@ -236,6 +248,12 @@ public class MainApp extends Application implements AppContext {
             return;
         }
 
+        // Integração com o navegador (se ligada): sobe logo depois da trava de
+        // instância única, e responde "bloqueado" até o cofre abrir.
+        if (UserPreferences.loadBrowserBridgeEnabled()) {
+            startBrowserBridge();
+        }
+
         // Antes de mostrar qualquer coisa, o cofre precisa ser criado (na
         // primeira execução) ou desbloqueado com a senha mestre. Se o usuário
         // fechar essa etapa, encerramos o app: sem a chave derivada da senha,
@@ -272,6 +290,7 @@ public class MainApp extends Application implements AppContext {
      */
     @Override
     public void stop() {
+        stopBrowserBridge();
         runAutoBackup(); // fechar o app = momento do backup automático (se mudou)
         clearClipboardIfOurs();
     }
@@ -1268,6 +1287,7 @@ public class MainApp extends Application implements AppContext {
         leak.running.set(false);
         showNotice(null);
         storage = null;
+        dropBridgeConnections(); // as sessões da extensão caem junto com o cofre
         entries.clear();
         revealedEntries.clear();
         detailPane.forget();
@@ -2207,6 +2227,117 @@ public class MainApp extends Application implements AppContext {
     }
 
     @Override
+    public boolean browserBridgeRunning() {
+        return bridgeServer != null;
+    }
+
+    @Override
+    public boolean setBrowserBridgeEnabled(boolean enabled) {
+        UserPreferences.saveBrowserBridgeEnabled(enabled);
+        if (!enabled) {
+            stopBrowserBridge();
+            // App instalado: tira o registro dos navegadores também. (No
+            // desenvolvimento o registro é do script e fica como está.)
+            if (com.revolkov.vault.bridge.HostRegistration.installedRelay().isPresent()) {
+                try {
+                    com.revolkov.vault.bridge.HostRegistration.forCurrentUser().unregister();
+                } catch (IOException | RuntimeException e) {
+                    AppLog.plain("remover o registro do host nativo falhou", e);
+                }
+            }
+            bridgeHostState = "off";
+            return true;
+        }
+        return startBrowserBridge();
+    }
+
+    /** Abre a porta local da extensão. false = não deu (fica registrado no log). */
+    private boolean startBrowserBridge() {
+        if (bridgeServer != null) {
+            return true;
+        }
+        try {
+            bridgeServer = BridgeServer.start(
+                    BridgeConfig.connectionFile(PasswordStorage.defaultDirectory()),
+                    new BridgeServer.AppState() {
+                        @Override public boolean vaultUnlocked() {
+                            return storage != null;
+                        }
+                        @Override public String appVersion() {
+                            return com.revolkov.vault.service.AppVersion.get();
+                        }
+                        @Override public List<com.revolkov.vault.service.BrowserPairing> pairings() {
+                            return browserPairings.current();
+                        }
+                        @Override public java.util.concurrent.CompletableFuture<Boolean> approvePairing(
+                                com.revolkov.vault.service.BrowserPairing pairing, String sas) {
+                            return browserPairings.approve(pairing, sas);
+                        }
+                        @Override public List<BridgeServer.LoginSummary> findLogins(String pageUrl) {
+                            return browserFill.find(pageUrl);
+                        }
+                        @Override public Optional<BridgeServer.LoginSecret> loginForFill(String id, String pageUrl) {
+                            return browserFill.fill(id, pageUrl);
+                        }
+                    },
+                    e -> AppLog.plain("integração com o navegador: erro no socket", e));
+            registerBrowserHost();
+            return true;
+        } catch (IOException | RuntimeException e) {
+            AppLog.plain("integração com o navegador não iniciou", e);
+            return false;
+        }
+    }
+
+    /**
+     * App instalado: registra (de novo, a cada abertura) o revolkov-bridge.exe
+     * nos navegadores — assim o registro acompanha atualizações e mudança de
+     * pasta. Rodando pelo Maven não há o .exe: o registro é o do script.
+     * Fora da thread da tela (reg.exe leva alguns décimos de segundo).
+     */
+    private void registerBrowserHost() {
+        java.util.Optional<Path> relay = com.revolkov.vault.bridge.HostRegistration.installedRelay();
+        if (relay.isEmpty()) {
+            bridgeHostState = "dev";
+            return;
+        }
+        bridgeHostState = "pending";
+        Thread.ofVirtual().start(() -> {
+            try {
+                com.revolkov.vault.bridge.HostRegistration.forCurrentUser().register(relay.get());
+                bridgeHostState = "registered";
+            } catch (IOException | RuntimeException e) {
+                AppLog.plain("registro do host nativo nos navegadores falhou", e);
+                bridgeHostState = "failed";
+            }
+        });
+    }
+
+    @Override
+    public String browserHostState() {
+        return bridgeHostState;
+    }
+
+    /** Cofre bloqueado ou pareamento removido: nenhuma sessão aberta da extensão continua. */
+    private void dropBridgeConnections() {
+        if (bridgeServer != null) {
+            bridgeServer.dropConnections();
+        }
+    }
+
+    @Override
+    public BrowserPairings browserPairings() {
+        return browserPairings;
+    }
+
+    private void stopBrowserBridge() {
+        if (bridgeServer != null) {
+            bridgeServer.close();
+            bridgeServer = null;
+        }
+    }
+
+    @Override
     public void autoLockChanged() {
         armIdleLock();
     }
@@ -2257,6 +2388,8 @@ public class MainApp extends Application implements AppContext {
         storage = restored;
         // O cofre restaurado tem outra chave: o atalho do Windows Hello não vale para ele.
         com.revolkov.vault.service.HelloUnlock.disable(hello);
+        // As extensões pareadas também não valem para o cofre restaurado.
+        browserPairings.revokeAll();
         entries.setAll(restored.loadAll());
         // As credenciais antigas (reveladas nesta sessão) não existem
         // mais como objetos na lista nova — IdentityHashMap nunca ia

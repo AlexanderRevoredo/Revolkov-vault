@@ -1,0 +1,203 @@
+{
+  "extName": {
+    "message": "REVOLKOV VAULT"
+  },
+  "extDescription": {
+    "message": "Conecta el navegador a tu bóveda REVOLKOV VAULT, solo en esta computadora."
+  },
+  "stateChecking": {
+    "message": "Verificando..."
+  },
+  "stateUnlocked": {
+    "message": "Bóveda abierta"
+  },
+  "stateLocked": {
+    "message": "Bóveda bloqueada"
+  },
+  "stateAppClosed": {
+    "message": "App cerrada"
+  },
+  "stateRefused": {
+    "message": "Conexión rechazada"
+  },
+  "stateHostMissing": {
+    "message": "No se encontró el componente de la app"
+  },
+  "stateTimeout": {
+    "message": "La app no responde"
+  },
+  "stateError": {
+    "message": "Error inesperado"
+  },
+  "hintLocked": {
+    "message": "Desbloquea la bóveda en la app REVOLKOV VAULT."
+  },
+  "hintAppClosed": {
+    "message": "Abre REVOLKOV VAULT y activa Configuración › Navegador › Integración con el navegador."
+  },
+  "hintRefused": {
+    "message": "La app no reconoció esta extensión. Usa la extensión oficial de REVOLKOV VAULT."
+  },
+  "hintHostMissing": {
+    "message": "REVOLKOV VAULT no está registrado en este navegador. Instala la app (o ejecuta el registro del host nativo) y reinicia el navegador."
+  },
+  "hintTimeout": {
+    "message": "La app no respondió a tiempo. Inténtalo de nuevo."
+  },
+  "hintError": {
+    "message": "Inténtalo de nuevo. Si sigue pasando, reinicia el navegador."
+  },
+  "retry": {
+    "message": "Verificar de nuevo"
+  },
+  "appVersion": {
+    "message": "App versión $VERSION$",
+    "placeholders": {
+      "version": {
+        "content": "$1",
+        "example": "1.9.2"
+      }
+    }
+  },
+  "hintNotPaired": {
+    "message": "Esta extensión todavía no está emparejada con la app. Se empareja una vez: compruebas un código de 6 dígitos en la app."
+  },
+  "hintPaired": {
+    "message": "Conexión segura con la app: esta extensión está emparejada."
+  },
+  "hintRevoked": {
+    "message": "La app quitó el emparejamiento de esta extensión. Empareja de nuevo para continuar."
+  },
+  "pairButton": {
+    "message": "Emparejar con la app"
+  },
+  "pairAgain": {
+    "message": "Intentar emparejar de nuevo"
+  },
+  "pairWaitTitle": {
+    "message": "Confirma en la app"
+  },
+  "pairWaitHint": {
+    "message": "En REVOLKOV VAULT, comprueba que aparece este mismo código y haz clic en Emparejar. No cierres esta ventana."
+  },
+  "pairErrTitle": {
+    "message": "Emparejamiento no completado"
+  },
+  "pairErrRefused": {
+    "message": "El emparejamiento fue rechazado en la app."
+  },
+  "pairErrTimeout": {
+    "message": "Nadie lo aprobó en la app a tiempo (2 minutos)."
+  },
+  "pairErrBusy": {
+    "message": "Ya hay un emparejamiento en curso, o uno acaba de ser rechazado. Espera unos segundos."
+  },
+  "pairErrLocked": {
+    "message": "Desbloquea la bóveda en la app e inténtalo de nuevo."
+  },
+  "pairErrTooMany": {
+    "message": "La app ya tiene el máximo de extensiones emparejadas. Quita alguna en Configuración › Navegador."
+  },
+  "pairErrProof": {
+    "message": "La verificación del emparejamiento falló. No se guardó nada; inténtalo de nuevo."
+  },
+  "pairErrOther": {
+    "message": "Algo salió mal. No se guardó nada; inténtalo de nuevo."
+  },
+  "pairedNote": {
+    "message": "Emparejada"
+  },
+  "stateSessionError": {
+    "message": "Falló la conexión segura"
+  },
+  "hintSessionError": {
+    "message": "No se pudo abrir la conexión segura con la app. Inténtalo de nuevo; si sigue fallando, deshaz el emparejamiento y vuelve a emparejar."
+  },
+  "unpairButton": {
+    "message": "Deshacer el emparejamiento en esta extensión"
+  },
+  "hintNoSite": {
+    "message": "Abre la página de inicio de sesión de un sitio para ver sus credenciales."
+  },
+  "hintFindError": {
+    "message": "No se pudieron buscar las credenciales de este sitio. Inténtalo de nuevo."
+  },
+  "hintNoLogins": {
+    "message": "No hay credenciales guardadas para $HOST$. El campo \"Sitio\" de la credencial en la app debe ser esta dirección.",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "accounts.google.com"
+      }
+    }
+  },
+  "hintPickLogin": {
+    "message": "Credenciales para $HOST$. Haz clic en una para completar:",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "accounts.google.com"
+      }
+    }
+  },
+  "fillTitle": {
+    "message": "Completar con $HOST$",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "accounts.google.com"
+      }
+    }
+  },
+  "fillDone": {
+    "message": "Completado: $HOST$.",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "accounts.google.com"
+      }
+    }
+  },
+  "fillDoneUserOnly": {
+    "message": "Solo se completó el usuario ($HOST$): no hay campo de contraseña en esta página.",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "accounts.google.com"
+      }
+    }
+  },
+  "fillErrChanged": {
+    "message": "La página cambió desde que se abrió la lista. Abre la extensión de nuevo."
+  },
+  "fillErrNoField": {
+    "message": "No se encontraron campos de inicio de sesión en esta página."
+  },
+  "fillErrNotFound": {
+    "message": "Esa credencial ya no vale para este sitio (se cambió o se quitó en la app)."
+  },
+  "fillErrOther": {
+    "message": "No se pudo completar. Inténtalo de nuevo."
+  },
+  "cmdFill": {
+    "message": "Completar inicio de sesión en esta página"
+  },
+  "menuFill": {
+    "message": "Completar con REVOLKOV VAULT"
+  },
+  "badgeChoose": {
+    "message": "Hay más de una credencial para este sitio: haz clic aquí para elegir."
+  },
+  "badgeOpenPopup": {
+    "message": "No se pudo completar directamente: haz clic aquí para ver el motivo."
+  },
+  "tipShortcut": {
+    "message": "Consejo: $KEY$ completa sin abrir esta ventana (o haz clic derecho en el campo).",
+    "placeholders": {
+      "key": {
+        "content": "$1",
+        "example": "Ctrl+Shift+L"
+      }
+    }
+  }
+}
