@@ -159,6 +159,28 @@ public class UserPreferences {
         write(THEME_KEY, darkMode ? THEME_DARK : THEME_LIGHT);
     }
 
+    /**
+     * Atalho de teclado escolhido para uma ação (ver Shortcuts), no formato
+     * de KeyCombination ("Shortcut+F"). Vazio ou ausente = o padrão.
+     */
+    public static String loadShortcut(String action) {
+        return read().getProperty("shortcut." + action, "").strip();
+    }
+
+    /** Grava o atalho de uma ação; "" volta ao padrão. */
+    public static void saveShortcut(String action, String combination) {
+        write("shortcut." + action, combination == null ? "" : combination);
+    }
+
+    /** Preenchimento em outros programas (atalho global): desligado até a pessoa ligar. */
+    public static boolean loadAutoTypeEnabled() {
+        return "true".equals(read().getProperty("autotype.enabled"));
+    }
+
+    public static void saveAutoTypeEnabled(boolean enabled) {
+        write("autotype.enabled", String.valueOf(enabled));
+    }
+
     /** Quantas senhas erradas seguidas foram digitadas até agora. */
     public static int loadFailedAttempts() {
         return (int) readNumber(FAILED_ATTEMPTS_KEY);

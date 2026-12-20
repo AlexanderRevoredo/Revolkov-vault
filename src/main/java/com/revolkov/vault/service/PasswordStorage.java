@@ -607,7 +607,7 @@ public class PasswordStorage {
      */
     public static PasswordStorage createNew(char[] masterPassword) throws IOException, LegacyImportException {
         Path dir = defaultDirectory();
-        Files.createDirectories(dir);
+        PrivateFiles.createDirectory(dir);
 
         SecretKey dek = VaultCrypto.randomContentKey();
         byte[] passwordSalt = VaultCrypto.randomBytes(VaultCrypto.SALT_LENGTH);
@@ -636,16 +636,24 @@ public class PasswordStorage {
      */
     public static final class BackupCheck {
         private final byte[] bytes;
-        private final int entryCount;
+        private final List<PasswordEntry> entries;
 
-        private BackupCheck(byte[] bytes, int entryCount) {
+        private BackupCheck(byte[] bytes, List<PasswordEntry> entries) {
             this.bytes = bytes;
-            this.entryCount = entryCount;
+            this.entries = entries;
         }
 
         /** Quantas credenciais o backup tem — para a tela de confirmação. */
         public int entryCount() {
-            return entryCount;
+            return entries.size();
+        }
+
+        /**
+         * As credenciais ativas do backup (sem a lixeira), já decifradas —
+         * para JUNTAR a outro cofre em vez de substituí-lo (ver VaultMerge).
+         */
+        public List<PasswordEntry> entries() {
+            return entries;
         }
     }
 
@@ -658,7 +666,42 @@ public class PasswordStorage {
     public static BackupCheck inspectBackup(Path backupFile, char[] password)
             throws IOException, VaultCrypto.WrongPasswordException, VaultFileException {
         byte[] backupBytes = Files.readAllBytes(backupFile);
-        return new BackupCheck(backupBytes, active(readAllEntries(backupBytes, password)).size());
+        return new BackupCheck(backupBytes, active(readAllEntries(backupBytes, password)));
+    }
+
+    /**
+     * A chave de conteúdo (dek) de um arquivo de cofre, conferida com a
+     * senha dele. Serve para o celular guardar, atrás da biometria, a chave
+     * do cofre do computador e não pedir a senha nas próximas trocas por QR
+     * (ver inspectBackupWithKey). Só cofres v2 têm dek; os antigos: null.
+     * Quem chama zera o array.
+     */
+    public static byte[] contentKeyOf(Path backupFile, char[] password)
+            throws IOException, VaultCrypto.WrongPasswordException, VaultFileException {
+        byte[] fileBytes = Files.readAllBytes(backupFile);
+        if (!isV2(fileBytes)) {
+            return null;
+        }
+        VaultFileV2 parsed = parseV2(fileBytes);
+        SecretKey wrapKey = VaultCrypto.deriveKey(password, parsed.passwordSlot().salt(), parsed.passwordSlot().params());
+        return VaultCrypto.decryptBytes(parsed.passwordSlot().wrappedDek(), wrapKey);
+    }
+
+    /**
+     * Igual a inspectBackup, mas abre com a dek em vez da senha. Uma dek que
+     * não abre este arquivo (o cofre do outro lado foi trocado ou
+     * restaurado) dá WrongPasswordException: aí volta a pedir a senha.
+     */
+    public static BackupCheck inspectBackupWithKey(Path backupFile, byte[] dekBytes)
+            throws IOException, VaultCrypto.WrongPasswordException, VaultFileException {
+        byte[] fileBytes = Files.readAllBytes(backupFile);
+        if (!isV2(fileBytes)) {
+            throw new VaultCrypto.WrongPasswordException();
+        }
+        VaultFileV2 parsed = parseV2(fileBytes);
+        SecretKey dek = new SecretKeySpec(dekBytes, "AES");
+        VaultCrypto.decrypt(parsed.payload(), dek); // dek de outro cofre: WrongPasswordException
+        return new BackupCheck(fileBytes, active(requireReadableContent(parsed.payload(), dek)));
     }
 
     /** Atalho: inspectBackup() + restoreFromBackup(BackupCheck, ...). */
@@ -695,7 +738,7 @@ public class PasswordStorage {
     public static PasswordStorage restoreFromBackup(BackupCheck checked, char[] password)
             throws IOException, VaultCrypto.WrongPasswordException, VaultFileException {
         Path dir = defaultDirectory();
-        Files.createDirectories(dir);
+        PrivateFiles.createDirectory(dir);
         Path vaultFile = dir.resolve("vault.dat");
         Path preRestoreSnapshot = dir.resolve("vault.pre-restore.bak");
 
@@ -1234,6 +1277,28 @@ public class PasswordStorage {
             }
         }
         return lines;
+    }
+
+    /**
+     * O cofre inteiro como um arquivo .rvkv em MEMÓRIA, cifrado como um
+     * backup (mesma dek, mesmas fatias de senha/frase) — para levar a outro
+     * aparelho por QR (QrTransfer). Não grava nada e não conta como backup:
+     * o registro de backups e o lembrete dos 30 dias não mudam.
+     */
+    public synchronized byte[] transferBytes() {
+        List<String> lines = new ArrayList<>();
+        List<String> meta = new ArrayList<>();
+        for (String line : currentContent().split("\n")) {
+            if (line.isBlank()) {
+                continue;
+            }
+            if (!isMetaLine(line)) {
+                lines.add(line);
+            } else if (!line.startsWith(BackupRecord.LINE_PREFIX)) {
+                meta.add(line);
+            }
+        }
+        return buildV2(VaultCrypto.encrypt(joinContent(lines, meta), dek));
     }
 
     /**

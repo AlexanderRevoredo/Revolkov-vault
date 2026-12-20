@@ -199,5 +199,53 @@
         "example": "Ctrl+Shift+L"
       }
     }
+  },
+  "popInlineToggle": {
+    "message": "Sugerir nos campos de login"
+  },
+  "popInlineHint": {
+    "message": "Ao clicar num campo de login, mostra as contas do site ou oferece gerar uma senha forte, e pergunta se quer salvar a senha nova. Pede permissão para ler os sites."
+  },
+  "inlineLocked": {
+    "message": "Cofre bloqueado: desbloqueie no app REVOLKOV VAULT"
+  },
+  "inlineNoAccount": {
+    "message": "(sem usuário)"
+  },
+  "inlineGenerate": {
+    "message": "Gerar senha forte"
+  },
+  "inlineGenerateSub": {
+    "message": "Cria, guarda no cofre e preenche"
+  },
+  "inlineGenerated": {
+    "message": "Senha nova guardada no cofre e preenchida"
+  },
+  "inlineFailed": {
+    "message": "Não deu certo. Confira se o app REVOLKOV VAULT está aberto."
+  },
+  "inlineSaveTitle": {
+    "message": "Salvar no REVOLKOV VAULT?"
+  },
+  "inlineUpdateTitle": {
+    "message": "Atualizar a senha no REVOLKOV VAULT?"
+  },
+  "inlineSaveButton": {
+    "message": "Salvar"
+  },
+  "inlineUpdateButton": {
+    "message": "Atualizar"
+  },
+  "inlineNotNow": {
+    "message": "Agora não"
+  },
+  "inlineSaved": {
+    "message": "Salvo no cofre"
+  },
+  "inlineAppClosed": {
+    "message": "Abra o app REVOLKOV VAULT para preencher aqui"
+  },
+  "inlineError": {
+    "message": "Não foi possível falar com o app REVOLKOV VAULT. Clique no ícone da extensão para ver o motivo."
   }
 }

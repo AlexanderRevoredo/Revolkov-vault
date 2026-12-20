@@ -55,6 +55,8 @@ public final class AppIcons {
     /** Caixa de arquivo: Backups. */
     public static final String ARCHIVE = "M3.5 5h17v4h-17z M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1 -1V9 M10 13h4";
     /** Lixeira. */
+    public static final String PHONE = "M8 2.5h8a1.5 1.5 0 0 1 1.5 1.5v16a1.5 1.5 0 0 1 -1.5 1.5h-8a1.5 1.5 0 0 1 -1.5 -1.5v-16a1.5 1.5 0 0 1 1.5 -1.5z M11 18.5h2";
+
     public static final String TRASH = "M4 7h16 M9.5 7V4.5h5V7 M6.5 7l1 13h9l1 -13 M10 11v5.5 M14 11v5.5";
     /** Engrenagem simples: Configurações. */
     public static final String GEAR = "M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0 -6z M12 2.8v3 M12 18.2v3 M2.8 12h3 M18.2 12h3"

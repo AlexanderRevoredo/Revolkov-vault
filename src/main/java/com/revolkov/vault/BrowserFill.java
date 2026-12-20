@@ -3,9 +3,11 @@ package com.revolkov.vault;
 import com.revolkov.vault.bridge.BridgeServer;
 import com.revolkov.vault.model.PasswordEntry;
 import com.revolkov.vault.service.AppLog;
+import com.revolkov.vault.service.CredentialSave;
 import com.revolkov.vault.service.SiteMatcher;
 import javafx.application.Platform;
 
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
@@ -60,6 +62,49 @@ final class BrowserFill {
             });
             return entry.map(e -> new BridgeServer.LoginSecret(e.getAccount(), e.getPassword()));
         }, Optional.empty());
+    }
+
+    /**
+     * "Salvar no REVOLKOV VAULT?" vindo da extensão (ver CredentialSave).
+     * Só grava com {@code commit}, que a extensão manda depois de a pessoa
+     * clicar em Salvar (ou em Gerar senha). Nunca apaga: senha trocada vai
+     * para o histórico.
+     */
+    String save(String pageUrl, String account, String password, boolean commit) {
+        return onFxThread(() -> {
+            if (app.storage() == null) {
+                return "error";
+            }
+            Optional<CredentialSave.Target> target = CredentialSave.Target.forPage(pageUrl);
+            if (target.isEmpty()) {
+                return "error";
+            }
+            List<PasswordEntry> current = List.copyOf(app.entries());
+            CredentialSave.Action action = CredentialSave.decide(target.get(), current, account, password);
+            if (action.kind() == CredentialSave.Kind.NOTHING) {
+                return "same";
+            }
+            boolean add = action.kind() == CredentialSave.Kind.ADD;
+            if (!commit) {
+                return add ? "new" : "update";
+            }
+            long now = System.currentTimeMillis();
+            List<PasswordEntry> updated = new ArrayList<>(current.size() + 1);
+            if (add) {
+                updated.addAll(current);
+                updated.add(action.entry().asNew(now));
+            } else {
+                for (PasswordEntry e : current) {
+                    updated.add(e == action.previous() ? action.entry().editedFrom(e, now) : e);
+                }
+            }
+            if (!app.persistActive(updated)) {
+                return "error";
+            }
+            app.replaceEntries(updated);
+            app.status(app.text(add ? "bridge.save.added" : "bridge.save.updated", target.get().name()), true);
+            return add ? "added" : "updated";
+        }, "error");
     }
 
     private static boolean fillable(PasswordEntry e, String pageUrl) {

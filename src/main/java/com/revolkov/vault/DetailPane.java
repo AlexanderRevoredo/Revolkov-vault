@@ -3,6 +3,7 @@ package com.revolkov.vault;
 import com.revolkov.vault.model.CustomField;
 import com.revolkov.vault.model.PasswordEntry;
 import com.revolkov.vault.model.PasswordHistoryItem;
+import com.revolkov.vault.service.AccountMask;
 import com.revolkov.vault.service.LeakCheckSummary;
 import com.revolkov.vault.service.PasswordStorage;
 import com.revolkov.vault.service.SiteUrl;
@@ -62,6 +63,8 @@ final class DetailPane {
     private PasswordEntry historyRevealedFor;
     // Campos personalizados ocultos revelados (com a senha mestre) — de qual credencial.
     private PasswordEntry fieldsRevealedFor;
+    // E-mail da conta mostrado por inteiro (fica mascarado até a pessoa pedir).
+    private PasswordEntry accountRevealedFor;
     // Atualiza o código 2FA a cada segundo enquanto o painel o mostra.
     private Timeline totpTicker;
 
@@ -79,6 +82,9 @@ final class DetailPane {
         if (selected != fieldsRevealedFor) {
             fieldsRevealedFor = null; // campos ocultos voltam a ficar mascarados
         }
+        if (selected != accountRevealedFor) {
+            accountRevealedFor = null; // e-mail volta a ficar mascarado
+        }
     }
 
     /** O código da credencial anterior para de atualizar (o painel vai ser refeito). */
@@ -94,6 +100,7 @@ final class DetailPane {
         historyOpenFor = null;
         historyRevealedFor = null;
         fieldsRevealedFor = null;
+        accountRevealedFor = null;
         stopTicker();
     }
 
@@ -165,6 +172,18 @@ final class DetailPane {
         Button copyAcc = iconButton(AppIcons.COPY, app.text("detail.copy.account"),
                 () -> app.copyText(e.getAccount(), app.text("status.login.copied"), false));
         copyAcc.setDisable(e.getAccount().isBlank());
+        // E-mail aparece mascarado ("al***@gmail.com"); o olho mostra inteiro.
+        // Copiar sempre copia o valor real.
+        boolean accountMasked = AccountMask.isEmail(e.getAccount()) && accountRevealedFor != e;
+        Button accountEye = null;
+        if (AccountMask.isEmail(e.getAccount())) {
+            accountEye = iconButton(accountMasked ? AppIcons.EYE : AppIcons.EYE_OFF,
+                    app.text(accountMasked ? "account.reveal" : "account.hide"), () -> {
+                        accountRevealedFor = accountRevealedFor == e ? null : e;
+                        app.showDetail(e);
+                    });
+        }
+        Region accountValue = detailValue(accountMasked ? AccountMask.mask(e.getAccount()) : e.getAccount(), false);
 
         // "Abrir site" só existe quando o endereço é um http(s) de verdade.
         Optional<java.net.URI> site = SiteUrl.browsable(e.getUrl());
@@ -179,7 +198,9 @@ final class DetailPane {
                 e.getUrl().isBlank());
 
         VBox card = new VBox(
-                detailRow(app.text("account"), detailValue(e.getAccount(), false), copyAcc),
+                accountEye == null
+                        ? detailRow(app.text("account"), accountValue, copyAcc)
+                        : detailRow(app.text("account"), accountValue, accountEye, copyAcc),
                 new Separator(),
                 detailRow(app.text("password"), pwVal, eye, copyPw),
                 new Separator(),

@@ -135,8 +135,7 @@ final class BackupActions {
         app.styleDialog(alert);
         ButtonType openFolder = new ButtonType(app.text("backup.created.open.folder"), ButtonBar.ButtonData.LEFT);
         ButtonType ok = new ButtonType(app.text("button.close"), ButtonBar.ButtonData.OK_DONE);
-        boolean canOpen = folder != null && java.awt.Desktop.isDesktopSupported()
-                && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.OPEN);
+        boolean canOpen = folder != null && com.revolkov.vault.service.SystemOpener.canOpenFolder();
         if (canOpen) {
             alert.getButtonTypes().setAll(openFolder, ok);
         } else {
@@ -144,7 +143,7 @@ final class BackupActions {
         }
         if (alert.showAndWait().orElse(ok) == openFolder) {
             try {
-                java.awt.Desktop.getDesktop().open(folder.toFile());
+                com.revolkov.vault.service.SystemOpener.openFolder(folder);
             } catch (IOException | RuntimeException ex) {
                 AppLog.plain("falha ao abrir a pasta do backup", ex);
                 app.status(app.text("backup.created.open.failed"), false);
@@ -472,7 +471,7 @@ final class BackupActions {
         Path target = file.toPath();
         List<PasswordEntry> snapshot = new ArrayList<>(app.entries());
         try {
-            Files.write(target, CsvExporter.toCsvBytes(snapshot));
+            com.revolkov.vault.service.PrivateFiles.write(target, CsvExporter.toCsvBytes(snapshot));
         } catch (IOException | RuntimeException e) {
             AppLog.plain("falha ao gravar a exportação CSV", e);
             app.dialogs().error(app.text("export.error", String.valueOf(e.getMessage())));

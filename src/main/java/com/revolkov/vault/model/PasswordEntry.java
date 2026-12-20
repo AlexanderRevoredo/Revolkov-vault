@@ -363,6 +363,37 @@ public class PasswordEntry {
         return e;
     }
 
+    /**
+     * Esta credencial com outra senha (o resto igual). Para "senha trocada no
+     * site" vinda do preenchimento: grave com editedFrom(esta) para a senha
+     * antiga ir ao histórico.
+     */
+    public PasswordEntry withPassword(String value) {
+        PasswordEntry e = copy();
+        e.password = value == null ? "" : value;
+        return e;
+    }
+
+    /** Esta credencial com outra conta (o resto igual). Mesmo uso de withPassword. */
+    public PasswordEntry withAccount(String value) {
+        PasswordEntry e = copy();
+        e.account = value == null ? "" : value;
+        return e;
+    }
+
+    /**
+     * Cópia lado a lado, para a junção de cofres (VaultMerge): mesmo
+     * conteúdo e datas, mas outro identificador e outro nome, para conviver
+     * com a versão que já existe sem substituí-la.
+     */
+    public PasswordEntry asSideBySideCopy(String newId, String newService) {
+        PasswordEntry e = copy();
+        e.id = newId;
+        e.service = newService;
+        e.deletedAt = 0;
+        return e;
+    }
+
     /** Esta credencial como NOVA: identificador novo, criada e alterada agora. */
     public PasswordEntry asNew(long now) {
         PasswordEntry e = copy();

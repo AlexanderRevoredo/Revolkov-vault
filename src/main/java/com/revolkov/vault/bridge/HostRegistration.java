@@ -23,12 +23,16 @@ import java.util.concurrent.TimeUnit;
  * lado do REVOLKOV VAULT.exe. Rodando pelo Maven (desenvolvimento), não há
  * esse executável, e o registro é o do script browser-extension\register-native-host.ps1.
  *
+ * No Linux, os manifestos vão para as pastas dos navegadores (ver
+ * LinuxHostRegistration) e o relé se chama só "revolkov-bridge".
+ *
  * Os manifestos só aceitam as extensões de BridgeConfig: o navegador recusa
  * qualquer outra extensão que tente chamar o host.
  */
 public final class HostRegistration {
 
     public static final String RELAY_EXE = "revolkov-bridge.exe";
+    public static final String RELAY_LINUX = "revolkov-bridge";
 
     static final List<String> CHROMIUM_KEYS = List.of(
             "HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\" + BridgeConfig.HOST_NAME,
@@ -48,27 +52,50 @@ public final class HostRegistration {
         this.runner = runner;
     }
 
-    /** O registro de verdade, na pasta de dados do usuário. */
-    public static HostRegistration forCurrentUser() {
+    private static boolean isLinux() {
+        return System.getProperty("os.name", "").startsWith("Linux");
+    }
+
+    /** Registra o relé para o usuário atual, do jeito deste sistema. */
+    public static void registerCurrentUser(Path relay) throws IOException {
+        if (isLinux()) {
+            LinuxHostRegistration.forCurrentUser().register(relay);
+        } else {
+            forCurrentUser().register(relay);
+        }
+    }
+
+    /** Desfaz {@link #registerCurrentUser}. */
+    public static void unregisterCurrentUser() throws IOException {
+        if (isLinux()) {
+            LinuxHostRegistration.forCurrentUser().unregister();
+        } else {
+            forCurrentUser().unregister();
+        }
+    }
+
+    /** O registro do Windows de verdade, na pasta de dados do usuário. */
+    private static HostRegistration forCurrentUser() {
         String local = System.getenv("LOCALAPPDATA");
         Path base = local != null ? Path.of(local) : Path.of(System.getProperty("user.home"), "AppData", "Local");
         return new HostRegistration(base.resolve("REVOLKOV VAULT").resolve("native-host"), HostRegistration::runReg);
     }
 
     /**
-     * O revolkov-bridge.exe do app instalado: o lançador do jpackage informa
-     * onde está o REVOLKOV VAULT.exe ("jpackage.app-path"), e o relé fica ao
-     * lado. Vazio fora do Windows ou rodando sem instalador.
+     * O relé do app instalado (revolkov-bridge.exe; sem ".exe" no Linux): o
+     * lançador do jpackage informa onde está o executável do app
+     * ("jpackage.app-path"), e o relé fica ao lado. Vazio em outros sistemas
+     * ou rodando sem instalador.
      */
     public static Optional<Path> installedRelay() {
-        if (!System.getProperty("os.name", "").startsWith("Windows")) {
+        if (!isLinux() && !System.getProperty("os.name", "").startsWith("Windows")) {
             return Optional.empty();
         }
         String appPath = System.getProperty("jpackage.app-path");
         if (appPath == null || appPath.isBlank()) {
             return Optional.empty();
         }
-        Path relay = Path.of(appPath).toAbsolutePath().getParent().resolve(RELAY_EXE);
+        Path relay = Path.of(appPath).toAbsolutePath().getParent().resolve(isLinux() ? RELAY_LINUX : RELAY_EXE);
         return Files.isRegularFile(relay) ? Optional.of(relay) : Optional.empty();
     }
 

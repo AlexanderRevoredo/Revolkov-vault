@@ -67,6 +67,15 @@ interface AppContext {
     /** Grava só as credenciais ativas; a lixeira continua como está. */
     boolean persistActive(List<PasswordEntry> active);
 
+    /** Atalhos trocados na Ajuda: reaplica na janela e, se ligado, no atalho global. */
+    void shortcutsChanged();
+
+    /** Preenchimento em outros programas (atalho global) ligado? */
+    boolean autoTypeEnabled();
+
+    /** Liga/desliga o preenchimento em outros programas; false se não deu para registrar o atalho. */
+    boolean setAutoTypeEnabled(boolean enabled);
+
     /** Troca a lista da tela por {@code updated} (já gravada) e esquece senhas reveladas. */
     void replaceEntries(List<PasswordEntry> updated);
 

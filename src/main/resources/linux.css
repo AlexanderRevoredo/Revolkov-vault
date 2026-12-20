@@ -1,0 +1,9 @@
+/* Só no Linux (ver MainApp.applyPlatformStyles). O JavaFX usa apenas a PRIMEIRA
+   fonte de uma lista: sem a Consolas, senhas e códigos cairiam numa fonte
+   proporcional, em que l, 1 e I se confundem. */
+.kbd,
+.detail-value-mono,
+.totp-code,
+.pair-code {
+    -fx-font-family: monospace;
+}

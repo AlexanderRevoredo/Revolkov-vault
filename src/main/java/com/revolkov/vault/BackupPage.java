@@ -153,7 +153,7 @@ final class BackupPage {
             open.getStyleClass().add("button-ghost");
             open.setOnAction(e -> {
                 try {
-                    java.awt.Desktop.getDesktop().open(folder.toFile());
+                    com.revolkov.vault.service.SystemOpener.openFolder(folder);
                 } catch (IOException | RuntimeException ex) {
                     AppLog.plain("falha ao abrir a pasta do backup automático", ex);
                     app.status(app.text("backup.created.open.failed"), false);
@@ -266,7 +266,7 @@ final class BackupPage {
      * Linha "ícone + textos à esquerda, ação à direita". Em largura pequena a
      * ação desce para baixo do texto, em vez de espremer ou passar por cima.
      */
-    private static Region actionRow(String iconPath, Region texts, Button action) {
+    static Region actionRow(String iconPath, Region texts, Button action) {
         Node icon = AppIcons.icon(iconPath, 26, "app-icon-large");
         StackPane iconBox = new StackPane(icon);
         iconBox.getStyleClass().add("backup-icon");

@@ -131,11 +131,35 @@ final class Widgets {
         if (initials.length() >= 3) {
             mono.getStyleClass().add(sizeStyleClass + "-3");
         }
-        mono.setStyle("-fx-background-color: " + Monogram.color(e.getService()) + ";");
+        mono.setStyle(monogramColors(Monogram.color(e.getService())));
         mono.setMinSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
         // O nome do serviço já está ao lado; o selo é só decoração.
         mono.setAccessibleRole(javafx.scene.AccessibleRole.NODE);
         return mono;
+    }
+
+    /**
+     * Tom suave da cor do serviço, como no celular: fundo translúcido e letra
+     * na mesma cor, clareada no escuro e escurecida no claro. Vai como
+     * variáveis de CSS (-mono-bg-dark, -mono-ink-light...) e cada tema
+     * (style.css / light.css) escolhe as suas.
+     */
+    static String monogramColors(String hex) {
+        javafx.scene.paint.Color base;
+        try {
+            base = javafx.scene.paint.Color.web(hex);
+        } catch (IllegalArgumentException ex) {
+            base = javafx.scene.paint.Color.GRAY;
+        }
+        return "-mono-bg-dark: " + css(base, 0.24) + ";"
+                + " -mono-ink-dark: " + css(base.interpolate(javafx.scene.paint.Color.WHITE, 0.5), 1) + ";"
+                + " -mono-bg-light: " + css(base, 0.15) + ";"
+                + " -mono-ink-light: " + css(base.interpolate(javafx.scene.paint.Color.BLACK, 0.2), 1) + ";";
+    }
+
+    private static String css(javafx.scene.paint.Color c, double alpha) {
+        return String.format(java.util.Locale.ROOT, "rgba(%d, %d, %d, %.2f)",
+                Math.round(c.getRed() * 255), Math.round(c.getGreen() * 255), Math.round(c.getBlue() * 255), alpha);
     }
 
     /**
@@ -156,10 +180,7 @@ final class Widgets {
     /** Abre no navegador um endereço já validado por {@link SiteUrl#browsable}. */
     static void openExternal(java.net.URI uri) {
         try {
-            if (java.awt.Desktop.isDesktopSupported()
-                    && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.BROWSE)) {
-                java.awt.Desktop.getDesktop().browse(uri);
-            }
+            com.revolkov.vault.service.SystemOpener.browse(uri);
         } catch (Exception e) {
             AppLog.plain("falha ao abrir a URL no navegador", e);
         }

@@ -2,7 +2,7 @@
 
 Desenho completo e regras de segurança: [`docs/EXTENSAO-NAVEGADOR.md`](../docs/EXTENSAO-NAVEGADOR.md).
 
-Estado: **etapa 4 (busca e preenchimento)**. Pareada com o app, a extensão lista as credenciais do site da aba ativa (nome e conta) e preenche usuário e senha quando você clica numa delas. Nunca preenche sozinha e nunca envia o formulário.
+Estado: **etapa 6 (sugestões nos campos e salvar senha)**. Pareada com o app, a extensão lista as credenciais do site da aba ativa (nome e conta) e preenche usuário e senha quando você clica numa delas. Ligando **Sugerir nos campos de login** na popup, a lista aparece embaixo do campo de login, há **Gerar senha forte** e, depois de um login com senha nova, **Salvar no REVOLKOV VAULT?**. Nunca preenche sozinha e nunca envia o formulário.
 
 ## Estrutura
 
@@ -13,6 +13,7 @@ Estado: **etapa 4 (busca e preenchimento)**. Pareada com o app, a extensão list
 | `manifest.firefox.json` | Manifesto do Firefox (`background.scripts`, ID `revolkov-vault@revolkov.app`) |
 | `extension-ids.json` | Única lista de IDs aceitos. O app (`BridgeConfig`) e o registro usam esta lista, e `ExtensionPackageTest` confere se os dois batem |
 | `build-extension.ps1` | Monta `build\chromium` e `build\firefox` |
+| `build-extension.sh` | O mesmo, no Linux. Lá o registro é feito pelo app instalado (`.deb`) |
 | `register-native-host.ps1` | Registra o host nativo para o usuário atual (HKCU). `-Uninstall` desfaz |
 
 ## Testar em desenvolvimento

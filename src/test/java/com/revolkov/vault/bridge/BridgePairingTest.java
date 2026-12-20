@@ -49,6 +49,7 @@ class BridgePairingTest {
     /** O que a "pessoa" responde na janela do app: true, false, ou null = não responde. */
     volatile Boolean answer = true;
     volatile CompletableFuture<Boolean> lastDecision;
+    final List<String> saveCalls = new CopyOnWriteArrayList<>();
     BridgeServer server;
 
     @BeforeEach
@@ -82,6 +83,10 @@ class BridgePairingTest {
             @Override public java.util.Optional<BridgeServer.LoginSecret> loginForFill(String id, String pageUrl) {
                 return LOGINS.stream().filter(l -> l[0].equals(id) && com.revolkov.vault.service.SiteMatcher.matches(l[3], pageUrl))
                         .findFirst().map(l -> new BridgeServer.LoginSecret(l[2], l[4]));
+            }
+            @Override public String saveLogin(String pageUrl, String account, String password, boolean commit) {
+                saveCalls.add(pageUrl + "|" + account + "|" + password + "|" + commit);
+                return commit ? "added" : "new";
             }
         }, Throwable::printStackTrace, 2000, 600);
     }
@@ -260,6 +265,30 @@ class BridgePairingTest {
             unlocked.set(false);
             assertEquals("locked", ext.sealed("{\"type\":\"find\",\"url\":\"https://github.com\"}").get("code"));
             assertEquals("locked", ext.sealed("{\"type\":\"fill\",\"id\":\"id-github\",\"url\":\"https://github.com\"}").get("code"));
+        }
+    }
+
+    @Test
+    void salvarSoDentroDaSessaoComEnderecoEValoresConferidos() throws Exception {
+        try (Ext ext = new Ext("firefox", FIREFOX_ID)) {
+            assertEquals("unknown-type", ext.ask("\"type\":\"save\",\"url\":\"https://github.com\",\"password\":\"x\"").get("code"));
+            ext.pair();
+        }
+        assertTrue(saveCalls.isEmpty());
+        try (Ext ext = connectedSession()) {
+            Map<String, Object> check = ext.sealed("{\"type\":\"save\",\"url\":\"https://github.com/login\",\"account\":\"ana\",\"password\":\"n0va\",\"commit\":false}");
+            assertEquals("save-result", check.get("type"));
+            assertEquals("new", check.get("result"));
+            assertEquals("github.com", check.get("host"));
+            assertEquals("added", ext.sealed("{\"type\":\"save\",\"url\":\"https://github.com/login\",\"account\":\"ana\",\"password\":\"n0va\",\"commit\":true}").get("result"));
+            assertEquals(List.of("https://github.com/login|ana|n0va|false", "https://github.com/login|ana|n0va|true"), saveCalls);
+
+            assertEquals("bad-url", ext.sealed("{\"type\":\"save\",\"url\":\"file:///x\",\"password\":\"a\"}").get("code"));
+            assertEquals("bad-value", ext.sealed("{\"type\":\"save\",\"url\":\"https://github.com\",\"password\":\"\"}").get("code"));
+            assertEquals("bad-value", ext.sealed("{\"type\":\"save\",\"url\":\"https://github.com\",\"password\":\"" + "x".repeat(513) + "\"}").get("code"));
+            unlocked.set(false);
+            assertEquals("locked", ext.sealed("{\"type\":\"save\",\"url\":\"https://github.com\",\"password\":\"a\"}").get("code"));
+            assertEquals(2, saveCalls.size());
         }
     }
 

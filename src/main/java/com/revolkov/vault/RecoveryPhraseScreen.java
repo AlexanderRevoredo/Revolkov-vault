@@ -258,9 +258,11 @@ final class RecoveryPhraseScreen {
         grid.setHgap(30);
         grid.setVgap(10);
         grid.setPadding(new Insets(10, 0, 10, 0));
+        // O JavaFX só usa a primeira fonte da lista, e o Linux não tem a Consolas (ver linux.css).
+        String mono = System.getProperty("os.name", "").startsWith("Linux") ? "monospace" : "'Consolas','Courier New',monospace";
         for (int i = 0; i < words.size(); i++) {
             Label line = new Label((i + 1) + ". " + words.get(i));
-            line.setStyle("-fx-text-fill: black; -fx-font-family: 'Consolas','Courier New',monospace; -fx-font-size: 15px;");
+            line.setStyle("-fx-text-fill: black; -fx-font-family: " + mono + "; -fx-font-size: 15px;");
             grid.add(line, i / 5, i % 5);
         }
 

@@ -102,3 +102,15 @@ Gera `REVOLKOV VAULT (teste 48h)-<versão>.exe`, com UpgradeCode próprio (insta
 | App instalado não abre ("JavaFX runtime components are missing") | Faltou o JavaFX no pacote. Rode `mvn clean package` (gera `target/deps`) antes do script. |
 | Instalador rodou, mas a versão instalada não mudou | O número da versão não aumentou. Suba o `<version>` do `pom.xml`. |
 | SmartScreen: "aplicativo não reconhecido" | O instalador não tem assinatura digital. Ver `docs/AVALIACAO-FUTURA.md`. |
+
+## Linux
+
+```bash
+sudo apt install openjdk-21-jdk maven fakeroot
+./package-linux.sh         # .jar e .deb em dist/
+./package-linux.sh --jar   # só o .jar
+```
+
+O script compila, roda os testes e usa a versão do `pom.xml`. O `.deb` instala em `/opt/revolkov-vault`; desinstalar (`sudo apt remove revolkov-vault`) não toca em `~/password-manager`. As dependências do pacote são as do sistema em que ele foi gerado: gere no Ubuntu 24.04 para instalar no 24.04.
+
+Para testar sem tocar no cofre real: `java -Dvault.dir=/tmp/cofre-teste -jar dist/revolkov-vault-<versão>-linux.jar`.

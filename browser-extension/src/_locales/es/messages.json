@@ -199,5 +199,53 @@
         "example": "Ctrl+Shift+L"
       }
     }
+  },
+  "popInlineToggle": {
+    "message": "Sugerir en los campos de inicio de sesión"
+  },
+  "popInlineHint": {
+    "message": "Al hacer clic en un campo de inicio de sesión, muestra las cuentas del sitio u ofrece generar una contraseña segura, y pregunta si quieres guardar la nueva. Pide permiso para leer los sitios."
+  },
+  "inlineLocked": {
+    "message": "Bóveda bloqueada: desbloquéala en la app REVOLKOV VAULT"
+  },
+  "inlineNoAccount": {
+    "message": "(sin usuario)"
+  },
+  "inlineGenerate": {
+    "message": "Generar contraseña segura"
+  },
+  "inlineGenerateSub": {
+    "message": "La crea, la guarda en la bóveda y la rellena"
+  },
+  "inlineGenerated": {
+    "message": "Contraseña nueva guardada en la bóveda y rellenada"
+  },
+  "inlineFailed": {
+    "message": "No funcionó. Comprueba que la app REVOLKOV VAULT esté abierta."
+  },
+  "inlineSaveTitle": {
+    "message": "¿Guardar en REVOLKOV VAULT?"
+  },
+  "inlineUpdateTitle": {
+    "message": "¿Actualizar la contraseña en REVOLKOV VAULT?"
+  },
+  "inlineSaveButton": {
+    "message": "Guardar"
+  },
+  "inlineUpdateButton": {
+    "message": "Actualizar"
+  },
+  "inlineNotNow": {
+    "message": "Ahora no"
+  },
+  "inlineSaved": {
+    "message": "Guardado en la bóveda"
+  },
+  "inlineAppClosed": {
+    "message": "Abre la app REVOLKOV VAULT para rellenar aquí"
+  },
+  "inlineError": {
+    "message": "No se pudo hablar con la app REVOLKOV VAULT. Haz clic en el icono de la extensión para ver el motivo."
   }
 }

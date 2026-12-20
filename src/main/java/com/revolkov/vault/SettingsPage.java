@@ -33,6 +33,41 @@ final class SettingsPage {
         this.app = app;
     }
 
+    /** Preencher em outros programas: liga o atalho global (ver AutoType). */
+    private Region autoType() {
+        String keys = Shortcuts.display(Shortcuts.get(Shortcuts.Action.AUTOTYPE));
+        CheckBox enabled = new CheckBox(app.text("settings.autotype.enabled", keys));
+        enabled.setSelected(app.autoTypeEnabled());
+        Label help = new Label(app.text("settings.autotype.help"));
+        help.setWrapText(true);
+        help.getStyleClass().add("field-help");
+        Label error = new Label();
+        error.setWrapText(true);
+        error.getStyleClass().add("error-label");
+        error.setManaged(false);
+        enabled.selectedProperty().addListener((o, was, on) -> {
+            if (on == app.autoTypeEnabled()) {
+                return;
+            }
+            if (!app.setAutoTypeEnabled(on)) {
+                error.setText(app.text("settings.autotype.failed"));
+                error.setManaged(true);
+                enabled.setSelected(was);
+            } else {
+                error.setText("");
+                error.setManaged(false);
+            }
+        });
+        VBox box = new VBox(6, enabled, help, error);
+        if (!AutoType.gnomeAvailable()) {
+            Label manual = new Label(app.text("autotype.manual", AutoType.triggerCommand()));
+            manual.setWrapText(true);
+            manual.getStyleClass().add("field-help");
+            box.getChildren().add(manual);
+        }
+        return box;
+    }
+
     Region build() {
         VBox box = app.pageBody();
         box.setStyle("-fx-max-width: 460px;");
@@ -44,6 +79,7 @@ final class SettingsPage {
                 app.fieldBlock(app.text("settings.list"), listAccount()),
                 app.fieldBlock(app.text("totp.title"), totp()));
         box.getChildren().add(app.fieldBlock(app.text("settings.browser"), browserBridge()));
+        box.getChildren().add(app.fieldBlock(app.text("settings.autotype"), autoType()));
         // Só onde o Windows Hello está configurado e o auxiliar existe.
         if (app.hello().available()) {
             box.getChildren().add(app.fieldBlock(app.text("settings.hello"), windowsHello()));
@@ -271,7 +307,10 @@ final class SettingsPage {
         VBox box = new VBox(6, on, help("settings.browser.help"));
         String host = app.browserHostState();
         if (app.browserBridgeRunning() && !"off".equals(host)) {
-            Label hostNote = help("settings.browser.host." + host);
+            // Estes dois textos citam coisas do Windows; no Linux há uma versão própria.
+            boolean linuxText = System.getProperty("os.name", "").startsWith("Linux")
+                    && ("dev".equals(host) || "registered".equals(host));
+            Label hostNote = help("settings.browser.host." + host + (linuxText ? ".linux" : ""));
             if ("failed".equals(host)) {
                 hostNote.getStyleClass().add("changepw-warning");
             }

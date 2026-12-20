@@ -1,6 +1,7 @@
 package com.revolkov.vault;
 
 import com.revolkov.vault.model.PasswordEntry;
+import com.revolkov.vault.service.AccountMask;
 import com.revolkov.vault.service.AppLog;
 import com.revolkov.vault.service.LeakCheckSummary;
 import com.revolkov.vault.service.PasswordStorage;
@@ -494,7 +495,7 @@ final class SecurityPage {
         name.getStyleClass().add("cell-name");
         VBox text = new VBox(1, name);
         if (!e.getAccount().isBlank()) {
-            Label account = new Label(e.getAccount());
+            Label account = new Label(AccountMask.mask(e.getAccount()));
             account.getStyleClass().add("cell-account");
             text.getChildren().add(account);
         }

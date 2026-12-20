@@ -133,6 +133,10 @@ Conferido no Opera GX 136: ele só lê as chaves `Google\Chrome` e `Chromium`, e
 - **App instalado** (etapa 5): o instalador traz um segundo executável de console, `revolkov-bridge.exe`, ao lado do `REVOLKOV VAULT.exe`. O próprio **app** grava os manifestos em `%LOCALAPPDATA%\REVOLKOV VAULT
 ative-host` e as chaves do Chrome, do Edge e do Firefox quando a integração está ligada, e regrava a cada abertura (acompanha atualização e mudança de pasta). Ao desligar a integração, o app remove o registro. Configurações › Navegador mostra o estado do registro. Ao desinstalar o app sem desligar a integração antes, as chaves ficam apontando para um `.exe` que não existe; os navegadores só dizem "componente não encontrado".
 
+### No Linux
+
+O app instalado pelo `.deb` grava `com.revolkov.vault.json` (ver `LinuxHostRegistration`) em `~/.mozilla/native-messaging-hosts/` e, para cada navegador que já tem pasta em `~/.config`, em `google-chrome`, `chromium`, `microsoft-edge` e `BraveSoftware/Brave-Browser` (subpasta `NativeMessagingHosts`). O relé é `/opt/revolkov-vault/bin/revolkov-bridge`. Desligar a integração apaga os manifestos. A extensão é montada com `browser-extension/build-extension.sh`.
+
 ## 6. Correspondência de site (etapa 4)
 
 Implementado em `SiteMatcher.java`, com `SiteMatcherTest`:
@@ -157,3 +161,26 @@ Implementado em `SiteMatcher.java`, com `SiteMatcherTest`:
 3. Pareamento e canal cifrado. ✔ Testes no Java (protocolo completo, ataques de repetição, adulteração e troca de extensão), contas iguais conferidas no Edge e no Firefox, e pareamento de ponta a ponta com a extensão real no Edge. Testado ao vivo pelo usuário (Chrome e Firefox, 16/10/2026): pareamento, recusa, remoção no app, bloqueio e app fechado.
 4. Busca por site e preenchimento. ✔ Testes de correspondência de site, de busca e preenchimento no protocolo, e a função de preencher testada em formulários de exemplo no Edge. Testado ao vivo pelo usuário (Chrome e Firefox, 16/10/2026): lista por site, preenchimento, atalho Alt+Shift+L e menu do botão direito.
 5. Instalador e lojas. ✔ Instalador 1.10.0 com `revolkov-bridge.exe` (testado numa imagem do app: responde ao protocolo e recusa extensão estranha) e registro automático pelo app (`HostRegistration`, testado com um `reg.exe` de mentira). Pacotes para as lojas: `build-extension.ps1 -Store`; o roteiro de publicação está em `docs/PUBLICAR-EXTENSAO.md`. Falta: instalar o 1.10.0 e testar, publicar nas lojas e acrescentar os IDs delas.
+6. Sugestões nos campos e salvar senha (dezembro de 2026). Opcional, desligado por padrão; detalhes abaixo. Testes do protocolo (`save`), da regra de salvar (`CredentialSaveTest`, a mesma do celular) e do pacote. A lista e a barra de salvar conferidas numa página de teste no Firefox. Falta o teste ao vivo com o app e a extensão real.
+
+## 9. Etapa 6: sugestões nos campos de login e salvar senha
+
+O que a pessoa vê, depois de ligar **Sugerir nos campos de login** na popup:
+- Ao clicar num campo de login, aparece logo abaixo dele a lista das credenciais daquele site (nome e conta). Um clique preenche usuário e senha.
+- Num campo de senha sem credencial para o site, ou num cadastro/troca de senha (dois campos de senha ou `autocomplete="new-password"`), aparece **Gerar senha forte**: a senha é gerada, **gravada no cofre antes** e só então escrita nos campos de senha do formulário.
+- Ao enviar um formulário de login com uma senha nova ou trocada, aparece **Salvar no REVOLKOV VAULT?** (ou **Atualizar a senha…**), também na página seguinte se o site navegar. Nada é gravado sem o clique em Salvar.
+
+**O que muda na permissão.** Ligar a opção pede ao navegador a permissão de ler os sites (`optional_host_permissions`: só `https://*/*` e `http://*/*`). Sem ela, tudo continua como na etapa 4 (só `activeTab`). Desligar remove a permissão e o script. O script (`inline.js`) é registrado pelo background (`scripting.registerContentScripts`) só enquanto a permissão existe, e só no quadro principal (`allFrames: false`). Não há `content_scripts` nem `web_accessible_resources` fixos no manifesto; `ExtensionPackageTest` confere isso.
+
+| Ameaça | Defesa |
+|---|---|
+| A página lê os nomes e contas da lista | A lista fica num Shadow DOM **fechado** criado pelo script isolado da extensão; a página não alcança o conteúdo. Ela só aparece num site em que já existe credencial (regra da seção 6). |
+| A página "clica" numa credencial sozinha | Cliques e teclas só valem com `event.isTrusted` (a página não fabrica eventos assim). |
+| Página falsa recebe senha de outro site | O site é sempre o endereço que o **navegador** informa ao background (`sender.url`, quadro 0, mesma origem da aba), nunca o que a página diz. Preencher só aceita uma credencial que a busca ofereceu para a mesma aba e o mesmo endereço, e o app confere de novo (`fill`). |
+| O script da página recebe senhas do cofre | Não recebe. A senha vai do background direto para a página por `scripting.executeScript` (a mesma função de preenchimento da etapa 4, que confere a origem de novo). |
+| Página força pedidos de salvar | Captura só em envio de verdade (`isTrusted`), no máximo um por aba a cada 2 s; nada é gravado sem o clique em Salvar. Uma senha trocada vai para o histórico, nunca some. |
+| Outro site recebe a senha capturada | O pedido guardado (até 2 minutos, só na memória do background) vale para o endereço onde o formulário foi enviado. O app grava só em credencial do mesmo site e da mesma conta (`CredentialSave`). |
+
+**Protocolo.** Pedido novo dentro da sessão cifrada: `save {url, account, password, commit}`. Com `commit: false` o app só responde o que aconteceria (`same`, `new`, `update`); com `true` grava (`added`, `updated`, `same`). Conta até 256 e senha até 512 caracteres; endereço que não é http/https recebe `bad-url`. Com o cofre bloqueado, `locked`. A barra de status do app mostra o que foi salvo.
+
+**Limite honesto.** Um site legítimo comprometido (com script malicioso) pode ler a senha depois que ela foi preenchida nele, como acontece com qualquer gerenciador de senhas e com a digitação manual.

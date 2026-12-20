@@ -106,8 +106,35 @@ async function fill(item, button) {
   button.focus();
 }
 
+// Sugestões nos campos: liga pedindo ao navegador a permissão de ler os sites
+// (precisa ser chamada direto no clique). O background registra o script.
+const PAGE_MATCHES = ["https://*/*", "http://*/*"];
+
+async function showInlineToggle(paired) {
+  $("inline").hidden = !paired;
+  if (!paired) return;
+  try {
+    $("inline-check").checked = await api.permissions.contains({ origins: PAGE_MATCHES });
+  } catch (e) {
+    $("inline").hidden = true;
+  }
+}
+
+$("inline-check").addEventListener("change", (e) => {
+  const want = e.target.checked;
+  const ask = want ? api.permissions.request({ origins: PAGE_MATCHES }) : api.permissions.remove({ origins: PAGE_MATCHES });
+  Promise.resolve(ask).then(
+    (ok) => {
+      if (!ok) e.target.checked = !want;
+      send({ type: "inline-sync" });
+    },
+    () => { e.target.checked = !want; },
+  );
+});
+
 function show(s) {
   clearTimeout(pollTimer);
+  showInlineToggle(Boolean(s.paired));
   const p = s.pairing;
   if (p && p.phase === "waiting") {
     pollTimer = setTimeout(refresh, 1000);
@@ -172,4 +199,6 @@ $("retry").addEventListener("click", async () => {
 document.documentElement.lang = api.i18n.getUILanguage();
 $("retry").textContent = t("retry");
 $("unpair").textContent = t("unpairButton");
+$("inline-title").textContent = t("popInlineToggle");
+$("inline-hint").textContent = t("popInlineHint");
 refresh();

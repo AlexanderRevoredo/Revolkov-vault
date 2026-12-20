@@ -1,6 +1,7 @@
 package com.revolkov.vault;
 
 import com.revolkov.vault.model.PasswordEntry;
+import com.revolkov.vault.service.AccountMask;
 import com.revolkov.vault.service.UserPreferences;
 import javafx.geometry.Pos;
 import javafx.scene.control.Alert;
@@ -81,7 +82,7 @@ final class TrashPage {
         when.setWrapText(true);
         VBox texts = new VBox(1, name);
         if (!t.getAccount().isBlank()) {
-            Label acc = new Label(t.getAccount());
+            Label acc = new Label(AccountMask.mask(t.getAccount()));
             acc.getStyleClass().add("cell-account");
             acc.setMinWidth(0);
             app.tipWhenTruncated(acc);

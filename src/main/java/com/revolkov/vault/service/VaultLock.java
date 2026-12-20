@@ -40,7 +40,7 @@ public final class VaultLock implements AutoCloseable {
      * MainApp.acquireInstanceLock): sem trava não há proteção.
      */
     public static VaultLock tryAcquire(Path vaultDir) throws IOException {
-        Files.createDirectories(vaultDir);
+        PrivateFiles.createDirectory(vaultDir);
         FileChannel channel = FileChannel.open(vaultDir.resolve(FILE_NAME),
                 StandardOpenOption.CREATE, StandardOpenOption.WRITE);
         try {

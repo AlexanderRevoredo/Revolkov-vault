@@ -76,7 +76,9 @@ class ExtensionPackageTest {
         for (String name : new String[]{"manifest.chromium.json", "manifest.firefox.json"}) {
             String manifest = read(name);
             assertEquals(Set.of("nativeMessaging", "activeTab", "scripting", "contextMenus"), stringsIn(arrayField(manifest, "permissions")), name);
-            assertFalse(manifest.contains("host_permissions"), name);
+            // Acesso fixo às páginas, nunca. Opcional (a pessoa liga as sugestões nos campos): só sites web.
+            assertFalse(manifest.contains("\"host_permissions\""), name);
+            assertEquals(Set.of("https://*/*", "http://*/*"), stringsIn(arrayField(manifest, "optional_host_permissions")), name);
             assertFalse(manifest.contains("web_accessible_resources"), name);
             assertFalse(manifest.contains("content_scripts"), name);
             assertFalse(manifest.contains("unsafe-eval") || manifest.contains("unsafe-inline"), name);
@@ -90,10 +92,25 @@ class ExtensionPackageTest {
         String bg = read("src/background.js");
         assertFalse(Pattern.compile("\\.on(Message|Connect)External").matcher(bg).find());
         assertTrue(bg.contains("isOwnPopup(sender)"));
-        for (String file : new String[]{"src/background.js", "src/popup.js"}) {
+        assertTrue(bg.contains("isOwnInlineScript(sender)"));
+        for (String file : new String[]{"src/background.js", "src/popup.js", "src/inline.js"}) {
             String js = read(file);
             assertFalse(js.contains("innerHTML") || js.contains("eval(") || js.contains("new Function"), file);
         }
+    }
+
+    @Test
+    void scriptDasPaginasUsaShadowFechadoSoCliqueDeVerdadeESoQuadroPrincipal() throws Exception {
+        String inline = read("src/inline.js");
+        assertTrue(inline.contains("attachShadow({ mode: \"closed\" })"));
+        assertFalse(inline.contains("mode: \"open\""));
+        assertTrue(inline.contains("e.isTrusted"));
+        assertTrue(inline.contains("window.top !== window"));
+        // O script das páginas nunca recebe a senha de uma credencial: quem preenche é o background.
+        assertFalse(inline.contains("r.password"), "inline.js não recebe senhas");
+        String bg = read("src/background.js");
+        assertTrue(bg.contains("sender.frameId !== 0"));
+        assertTrue(bg.contains("allFrames: false"));
     }
 
     @Test
@@ -105,6 +122,13 @@ class ExtensionPackageTest {
         Matcher m = Pattern.compile("[\"](state\\w+|hint\\w+|pair\\w+|unpair\\w+|fill\\w+|retry|appVersion)[\"]").matcher(read("src/popup.js"));
         while (m.find()) {
             assertTrue(pt.contains(m.group(1)), m.group(1));
+        }
+        // Os textos das sugestões nos campos (t("…") no inline.js e na popup).
+        for (String file : new String[]{"src/inline.js", "src/popup.js"}) {
+            Matcher g = Pattern.compile("\\bt\\(\"(\\w+)\"").matcher(read(file));
+            while (g.find()) {
+                assertTrue(pt.contains(g.group(1)), file + ": " + g.group(1));
+            }
         }
         // E toda chave que o background e os manifestos pedem.
         for (String file : new String[]{"src/background.js", "src/popup.js"}) {

@@ -199,5 +199,53 @@
         "example": "Ctrl+Shift+L"
       }
     }
+  },
+  "popInlineToggle": {
+    "message": "Suggest in login fields"
+  },
+  "popInlineHint": {
+    "message": "When you click a login field, shows the logins for the site or offers a strong password, and asks whether to save a new one. Asks permission to read websites."
+  },
+  "inlineLocked": {
+    "message": "Vault locked: unlock it in the REVOLKOV VAULT app"
+  },
+  "inlineNoAccount": {
+    "message": "(no username)"
+  },
+  "inlineGenerate": {
+    "message": "Generate strong password"
+  },
+  "inlineGenerateSub": {
+    "message": "Creates it, keeps it in the vault and fills it in"
+  },
+  "inlineGenerated": {
+    "message": "New password kept in the vault and filled in"
+  },
+  "inlineFailed": {
+    "message": "That did not work. Check that the REVOLKOV VAULT app is open."
+  },
+  "inlineSaveTitle": {
+    "message": "Save to REVOLKOV VAULT?"
+  },
+  "inlineUpdateTitle": {
+    "message": "Update the password in REVOLKOV VAULT?"
+  },
+  "inlineSaveButton": {
+    "message": "Save"
+  },
+  "inlineUpdateButton": {
+    "message": "Update"
+  },
+  "inlineNotNow": {
+    "message": "Not now"
+  },
+  "inlineSaved": {
+    "message": "Saved to the vault"
+  },
+  "inlineAppClosed": {
+    "message": "Open the REVOLKOV VAULT app to fill in here"
+  },
+  "inlineError": {
+    "message": "Could not reach the REVOLKOV VAULT app. Click the extension icon to see why."
   }
 }

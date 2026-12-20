@@ -104,7 +104,21 @@ public final class BridgeServer implements AutoCloseable {
         default Optional<LoginSecret> loginForFill(String id, String pageUrl) {
             return Optional.empty();
         }
+
+        /**
+         * Senha digitada ou gerada numa página (ver CredentialSave). Com
+         * {@code commit} false só responde o que aconteceria: "same", "new" ou
+         * "update". Com true grava e responde "added", "updated" ou "same".
+         * "error" se não deu.
+         */
+        default String saveLogin(String pageUrl, String account, String password, boolean commit) {
+            return "unsupported";
+        }
     }
+
+    /** Tamanhos máximos aceitos num pedido de salvar (conta e senha vindas da página). */
+    static final int MAX_SAVE_ACCOUNT = 256;
+    static final int MAX_SAVE_PASSWORD = 512;
 
     /** Item da busca: o que a popup mostra para a pessoa escolher. */
     public record LoginSummary(String id, String name, String account) {
@@ -445,7 +459,7 @@ public final class BridgeServer implements AutoCloseable {
                 a.put("label", sessionLabel);
                 return a;
             }
-            if (("find".equals(type) || "fill".equals(type)) && !state.vaultUnlocked()) {
+            if (("find".equals(type) || "fill".equals(type) || "save".equals(type)) && !state.vaultUnlocked()) {
                 a.put("type", "error");
                 a.put("code", "locked");
                 return a;
@@ -486,6 +500,26 @@ public final class BridgeServer implements AutoCloseable {
                 a.put("type", "credential");
                 a.put("account", secret.get().account());
                 a.put("password", secret.get().password());
+                return a;
+            }
+            if ("save".equals(type)) {
+                String url = inner.get("url") instanceof String u ? u : "";
+                String account = inner.get("account") instanceof String s ? s : "";
+                String password = inner.get("password") instanceof String s ? s : "";
+                boolean commit = Boolean.TRUE.equals(inner.get("commit"));
+                if (SiteMatcher.pageHost(url).isEmpty()) {
+                    a.put("type", "error");
+                    a.put("code", "bad-url");
+                    return a;
+                }
+                if (password.isEmpty() || password.length() > MAX_SAVE_PASSWORD || account.length() > MAX_SAVE_ACCOUNT) {
+                    a.put("type", "error");
+                    a.put("code", "bad-value");
+                    return a;
+                }
+                a.put("type", "save-result");
+                a.put("result", state.saveLogin(url, account, password, commit));
+                a.put("host", SiteMatcher.pageHost(url).get());
                 return a;
             }
             a.put("type", "error");

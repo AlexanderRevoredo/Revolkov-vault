@@ -35,6 +35,7 @@ import javafx.util.Duration;
 import com.revolkov.vault.bridge.BridgeConfig;
 import com.revolkov.vault.bridge.BridgeServer;
 import com.revolkov.vault.model.PasswordEntry;
+import com.revolkov.vault.service.AccountMask;
 import com.revolkov.vault.service.AppLog;
 import com.revolkov.vault.service.AutoBackup;
 import com.revolkov.vault.service.BackupFailure;
@@ -269,7 +270,10 @@ public class MainApp extends Application implements AppContext {
         // BorderPane divide a janela em regiões: topo, centro, esquerda, direita, baixo.
         // Usamos só "topo" (cabeçalho + formulário) e "centro" (busca + tabela).
         primaryStage = stage;
-        showInterface(1280, 720);
+        showInterface(1280, 720); // 720p por padrão
+        if (UserPreferences.loadAutoTypeEnabled()) {
+            autoType.startWatching();
+        }
 
         // Os dois avisos abaixo são propositalmente DIFERENTES em intensidade:
         // o lembrete de backup vira um Alert modal (30 dias sem backup é um
@@ -497,6 +501,9 @@ public class MainApp extends Application implements AppContext {
         pageTitle.getStyleClass().add("page-title");
         pageSubtitle = new Label();
         pageSubtitle.getStyleClass().add("page-subtitle");
+        // Página sem subtítulo (Segurança, Configurações): a linha vazia não ocupa espaço.
+        pageSubtitle.managedProperty().bind(pageSubtitle.textProperty().isNotEmpty());
+        pageSubtitle.visibleProperty().bind(pageSubtitle.managedProperty());
         VBox titleBox = new VBox(2, pageTitle, pageSubtitle);
         primaryAction = new Button();
         primaryAction.getStyleClass().add("button-primary");
@@ -520,16 +527,7 @@ public class MainApp extends Application implements AppContext {
         scene = new Scene(shell, width, height);
         applyTheme(scene);
 
-        scene.getAccelerators().put(
-                new KeyCodeCombination(KeyCode.F, KeyCombination.CONTROL_DOWN),
-                () -> { if (searchField != null) searchField.requestFocus(); });
-        scene.getAccelerators().put(new KeyCodeCombination(KeyCode.F1),
-                () -> new HelpPage(this, APP_NAME).showShortcutsDialog());
-        scene.getAccelerators().put(
-                new KeyCodeCombination(KeyCode.L, KeyCombination.CONTROL_DOWN), this::lockVaultManually);
-        scene.getAccelerators().put(
-                new KeyCodeCombination(KeyCode.N, KeyCombination.CONTROL_DOWN),
-                () -> { if ("vault".equals(currentNav)) startNewCredential(); });
+        installAccelerators();
 
         primaryStage.setScene(scene);
         primaryStage.setTitle(trialStatus.limited() && trialStatus.expiresAt() != null
@@ -557,6 +555,91 @@ public class MainApp extends Application implements AppContext {
         // Preserva a página atual quando showInterface() é chamado de novo
         // (troca de idioma reconstrói o shell inteiro).
         showNav(currentNav != null && navButtons.containsKey(currentNav) ? currentNav : "vault");
+    }
+
+    // Preenchimento em outros programas (atalho global): ver AutoType.
+    private final AutoType autoType = new AutoType(new AutoType.Host() {
+        @Override
+        public boolean vaultOpen() {
+            return storage != null;
+        }
+
+        @Override
+        public List<PasswordEntry> entries() {
+            return List.copyOf(entries);
+        }
+
+        @Override
+        public boolean writeSecretToClipboard(String value) {
+            return writeToClipboard(value, true);
+        }
+
+        @Override
+        public void styleScene(Scene s) {
+            applyTheme(s);
+        }
+
+        @Override
+        public void showMainWindow() {
+            if (primaryStage != null) {
+                primaryStage.setIconified(false);
+                primaryStage.show();
+                primaryStage.toFront();
+                primaryStage.requestFocus();
+            }
+        }
+
+        @Override
+        public String text(String key, Object... args) {
+            return tr(key, args);
+        }
+    });
+
+    @Override
+    public void shortcutsChanged() {
+        installAccelerators();
+        if (UserPreferences.loadAutoTypeEnabled() && AutoType.gnomeAvailable()) {
+            AutoType.registerGnome(Shortcuts.get(Shortcuts.Action.AUTOTYPE), tr("autotype.gnome.name"));
+        }
+    }
+
+    @Override
+    public boolean autoTypeEnabled() {
+        return UserPreferences.loadAutoTypeEnabled();
+    }
+
+    @Override
+    public boolean setAutoTypeEnabled(boolean enabled) {
+        if (enabled) {
+            if (AutoType.gnomeAvailable()
+                    && !AutoType.registerGnome(Shortcuts.get(Shortcuts.Action.AUTOTYPE), tr("autotype.gnome.name"))) {
+                return false;
+            }
+            UserPreferences.saveAutoTypeEnabled(true);
+            autoType.startWatching();
+        } else {
+            if (AutoType.gnomeAvailable()) {
+                AutoType.unregisterGnome();
+            }
+            UserPreferences.saveAutoTypeEnabled(false);
+            autoType.stopWatching();
+        }
+        return true;
+    }
+
+    /** Atalhos da janela, do jeito que a pessoa escolheu (ver Shortcuts e a página Ajuda). */
+    void installAccelerators() {
+        if (scene == null) {
+            return;
+        }
+        scene.getAccelerators().clear();
+        scene.getAccelerators().put(Shortcuts.get(Shortcuts.Action.SEARCH),
+                () -> { if (searchField != null) searchField.requestFocus(); });
+        scene.getAccelerators().put(Shortcuts.get(Shortcuts.Action.HELP),
+                () -> new HelpPage(this, APP_NAME).showShortcutsDialog());
+        scene.getAccelerators().put(Shortcuts.get(Shortcuts.Action.LOCK), this::lockVaultManually);
+        scene.getAccelerators().put(Shortcuts.get(Shortcuts.Action.NEW),
+                () -> { if ("vault".equals(currentNav)) startNewCredential(); });
     }
 
     /**
@@ -668,6 +751,7 @@ public class MainApp extends Application implements AppContext {
                 navButton("vault", AppIcons.VAULT, tr("nav.vault")),
                 navButton("security", AppIcons.SHIELD, tr("nav.security")),
                 navButton("backup", AppIcons.ARCHIVE, tr("nav.backup")),
+                navButton("phone", AppIcons.PHONE, tr("nav.phone")),
                 navButton("trash", AppIcons.TRASH, tr("nav.trash")));
 
         Region spacer = new Region();
@@ -737,6 +821,7 @@ public class MainApp extends Application implements AppContext {
             }
             case "security" -> pageOf(tr("nav.security"), "", securityPage.build());
             case "backup" -> pageOf(tr("nav.backup"), tr("backup.page.subtitle"), new BackupPage(this).build());
+            case "phone" -> pageOf(tr("nav.phone"), tr("phone.page.subtitle"), new PhonePage(this).build());
             case "trash" -> pageOf(tr("nav.trash"), tr("trash.page.subtitle"), new TrashPage(this).build());
             case "settings" -> pageOf(tr("nav.settings"), "", new SettingsPage(this).build());
             case "help" -> pageOf(tr("nav.help"), "", new HelpPage(this, APP_NAME).build());
@@ -1032,14 +1117,58 @@ public class MainApp extends Application implements AppContext {
         }
     }
 
+    /**
+     * Botão direito numa credencial da lista: as ações mais usadas sem abrir
+     * a credencial. O clique direito NÃO seleciona (em janela estreita,
+     * selecionar troca a lista pelo detalhe e o menu sumia junto); cada ação
+     * age direto na credencial clicada. Só "Editar" e "Duplicar" abrem ela.
+     */
+    private ContextMenu credentialMenu(PasswordEntry e) {
+        ContextMenu menu = new ContextMenu();
+        java.util.function.BiFunction<String, Runnable, MenuItem> item = (text, action) -> {
+            MenuItem mi = new MenuItem(text);
+            mi.setOnAction(a -> {
+                if (entries.contains(e)) { // ainda está no cofre (o menu pode ter ficado aberto)
+                    action.run();
+                }
+            });
+            return mi;
+        };
+        Runnable select = () -> credentialList.getSelectionModel().select(e);
+        if (e.isNote()) {
+            MenuItem copyNote = item.apply(tr("note.copy"), () -> copyText(e.getNotes(), tr("note.copied"), true));
+            copyNote.setDisable(e.getNotes().isEmpty());
+            menu.getItems().add(copyNote);
+        } else {
+            MenuItem copyAccount = item.apply(tr("detail.copy.account"),
+                    () -> copyToClipboard(e.getAccount(), tr("status.login.copied"), false));
+            copyAccount.setDisable(e.getAccount().isBlank());
+            menu.getItems().addAll(copyAccount, item.apply(tr("detail.copy.password"), () -> onCopy(e)));
+            com.revolkov.vault.service.SiteUrl.browsable(e.getUrl()).ifPresent(uri ->
+                    menu.getItems().add(item.apply(tr("detail.open.site"), () -> Widgets.openExternal(uri))));
+        }
+        menu.getItems().addAll(new SeparatorMenuItem(),
+                item.apply(tr("edit.short"), () -> { select.run(); onEdit(); }),
+                item.apply(tr("detail.duplicate"), () -> { select.run(); duplicateSelected(); }),
+                item.apply(tr(e.isFavorite() ? "favorite.remove" : "favorite.add"), () -> toggleFavorite(e)),
+                new SeparatorMenuItem(),
+                item.apply(tr("button.delete"), () -> trashEntry(e)));
+        menu.getItems().get(menu.getItems().size() - 1).getStyleClass().add("menu-item-danger");
+        return menu;
+    }
+
+    /** Célula cujo menu do botão direito está aberto (destaque, sem selecionar). */
+    private static final javafx.css.PseudoClass MENU_TARGET = javafx.css.PseudoClass.getPseudoClass("menu-target");
+
     private ListCell<PasswordEntry> credentialCell() {
-        return new ListCell<>() {
+        ListCell<PasswordEntry> cell = new ListCell<>() {
             @Override
             protected void updateItem(PasswordEntry e, boolean empty) {
                 super.updateItem(e, empty);
                 if (empty || e == null) {
                     setGraphic(null);
                     setText(null);
+                    setContextMenu(null);
                     return;
                 }
                 Region mono = Widgets.avatar(e, "monogram");
@@ -1060,7 +1189,7 @@ public class MainApp extends Application implements AppContext {
                     kindLine.getStyleClass().add("cell-account");
                     texts.getChildren().add(kindLine);
                 } else if (showAccountInList) {
-                    Label acc = new Label(e.getAccount());
+                    Label acc = new Label(AccountMask.mask(e.getAccount()));
                     acc.getStyleClass().add("cell-account");
                     Widgets.tooltipWhenTruncated(acc);
                     texts.getChildren().add(acc);
@@ -1078,12 +1207,23 @@ public class MainApp extends Application implements AppContext {
                 row.prefWidthProperty().bind(widthProperty().subtract(24));
                 row.maxWidthProperty().bind(widthProperty().subtract(24));
                 String spoken = showAccountInList && !e.getAccount().isBlank()
-                        ? e.getService() + ", " + e.getAccount() : e.getService();
+                        ? e.getService() + ", " + AccountMask.mask(e.getAccount()) : e.getService();
                 setAccessibleText(e.isFavorite() ? spoken + ", " + tr("favorite.spoken") : spoken);
                 setGraphic(row);
                 setText(null);
+                ContextMenu menu = credentialMenu(e);
+                menu.setOnShowing(ev -> pseudoClassStateChanged(MENU_TARGET, true));
+                menu.setOnHidden(ev -> pseudoClassStateChanged(MENU_TARGET, false));
+                setContextMenu(menu);
             }
         };
+        // O botão direito não seleciona: só abre o menu (ver credentialMenu).
+        cell.addEventFilter(javafx.scene.input.MouseEvent.MOUSE_PRESSED, ev -> {
+            if (ev.getButton() == javafx.scene.input.MouseButton.SECONDARY) {
+                ev.consume();
+            }
+        });
+        return cell;
     }
 
     private void renderDetail(PasswordEntry e) {
@@ -1721,6 +1861,11 @@ public class MainApp extends Application implements AppContext {
             showError(tr("error.select.delete"));
             return;
         }
+        trashEntry(selected);
+    }
+
+    /** Move uma credencial para a lixeira (com confirmação), esteja ela selecionada ou não. */
+    private void trashEntry(PasswordEntry selected) {
         if (!confirmDelete(selected)) {
             return;
         }
@@ -1942,6 +2087,13 @@ public class MainApp extends Application implements AppContext {
             "CanIncludeInClipboardHistory",
             "CanUploadToCloudClipboard");
 
+    /**
+     * O equivalente no Linux: o Klipper (KDE) e outros históricos de área de
+     * transferência ignoram a cópia que traz este tipo com o valor "secret".
+     * O mesmo limite vale aqui: programas que não conferem a marca guardam a cópia.
+     */
+    private static final String LINUX_NO_HISTORY_FORMAT = "x-kde-passwordManagerHint";
+
     private static javafx.scene.input.DataFormat dataFormat(String id) {
         javafx.scene.input.DataFormat existing = javafx.scene.input.DataFormat.lookupMimeType(id);
         return existing != null ? existing : new javafx.scene.input.DataFormat(id);
@@ -1956,6 +2108,9 @@ public class MainApp extends Application implements AppContext {
             for (String id : WINDOWS_NO_HISTORY_FORMATS) {
                 content.put(dataFormat(id), java.nio.ByteBuffer.wrap(new byte[4]));
             }
+        } else if (keepOutOfHistory && LINUX) {
+            content.put(dataFormat(LINUX_NO_HISTORY_FORMAT),
+                    java.nio.ByteBuffer.wrap("secret".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
         }
         try {
             clipboard.setContent(content);
@@ -2086,12 +2241,22 @@ public class MainApp extends Application implements AppContext {
         };
     }
 
+    private static final boolean LINUX = System.getProperty("os.name", "").startsWith("Linux");
+
+    /** Ajustes de fonte do Linux (linux.css), por cima do tema. */
+    private void applyPlatformStyles(javafx.collections.ObservableList<String> stylesheets) {
+        if (LINUX) {
+            stylesheets.add(getClass().getResource("/linux.css").toExternalForm());
+        }
+    }
+
     /** Aplica o mesmo tema escuro (style.css) em janelas de diálogo/alerta. */
     private void applyTheme(Scene targetScene) {
         targetScene.getStylesheets().setAll(getClass().getResource("/style.css").toExternalForm());
         if (!darkMode) {
             targetScene.getStylesheets().add(getClass().getResource("/light.css").toExternalForm());
         }
+        applyPlatformStyles(targetScene.getStylesheets());
     }
 
     private void applyTheme(DialogPane pane) {
@@ -2099,6 +2264,7 @@ public class MainApp extends Application implements AppContext {
         if (!darkMode) {
             pane.getStylesheets().add(getClass().getResource("/light.css").toExternalForm());
         }
+        applyPlatformStyles(pane.getStylesheets());
     }
 
     /** Atalho pra mostrar uma janelinha de erro simples, já com o tema aplicado. */
@@ -2240,7 +2406,7 @@ public class MainApp extends Application implements AppContext {
             // desenvolvimento o registro é do script e fica como está.)
             if (com.revolkov.vault.bridge.HostRegistration.installedRelay().isPresent()) {
                 try {
-                    com.revolkov.vault.bridge.HostRegistration.forCurrentUser().unregister();
+                    com.revolkov.vault.bridge.HostRegistration.unregisterCurrentUser();
                 } catch (IOException | RuntimeException e) {
                     AppLog.plain("remover o registro do host nativo falhou", e);
                 }
@@ -2279,6 +2445,9 @@ public class MainApp extends Application implements AppContext {
                         @Override public Optional<BridgeServer.LoginSecret> loginForFill(String id, String pageUrl) {
                             return browserFill.fill(id, pageUrl);
                         }
+                        @Override public String saveLogin(String pageUrl, String account, String password, boolean commit) {
+                            return browserFill.save(pageUrl, account, password, commit);
+                        }
                     },
                     e -> AppLog.plain("integração com o navegador: erro no socket", e));
             registerBrowserHost();
@@ -2304,7 +2473,7 @@ public class MainApp extends Application implements AppContext {
         bridgeHostState = "pending";
         Thread.ofVirtual().start(() -> {
             try {
-                com.revolkov.vault.bridge.HostRegistration.forCurrentUser().register(relay.get());
+                com.revolkov.vault.bridge.HostRegistration.registerCurrentUser(relay.get());
                 bridgeHostState = "registered";
             } catch (IOException | RuntimeException e) {
                 AppLog.plain("registro do host nativo nos navegadores falhou", e);

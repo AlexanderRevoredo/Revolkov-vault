@@ -5,7 +5,7 @@
 <h1 align="center">REVOLKOV VAULT</h1>
 
 <p align="center">
-  Cofre local de senhas para Windows, em Java e JavaFX. Tudo fica criptografado neste computador — sem conta, sem servidor, sem nuvem.
+  Cofre local de senhas para Windows e Linux, em Java e JavaFX. Tudo fica criptografado neste computador — sem conta, sem servidor, sem nuvem.
 </p>
 
 <p align="center">
@@ -108,7 +108,7 @@ A versão do produto está no `pom.xml` e aparece em **Ajuda** dentro do app.
 
 ## Onde os dados ficam
 
-Tudo fica em `%USERPROFILE%\password-manager\` (fora da pasta de instalação — desinstalar ou atualizar o app não toca no cofre):
+Tudo fica em `%USERPROFILE%\password-manager\` no Windows e em `~/password-manager/` no Linux, com acesso só do dono (fora da pasta de instalação — desinstalar ou atualizar o app não toca no cofre):
 
 | Arquivo | O que é |
 |---|---|
@@ -135,6 +135,17 @@ Decifrado, o conteúdo tem **uma linha JSON por registro** (formato interno v3: 
 3. O SmartScreen vai avisar que o app não é reconhecido (ver [Limitações](#limitações-conhecidas)): **Mais informações → Executar assim mesmo**.
 
 Na primeira execução o app pede para criar a senha mestre (mínimo 12 caracteres) e oferece configurar a frase de recuperação.
+
+## Linux (Ubuntu 24.04)
+
+Gere os pacotes com `./package-linux.sh` (ver [docs/INSTALADOR.md](docs/INSTALADOR.md#linux)) e use um dos dois:
+
+```bash
+sudo apt install ./dist/revolkov-vault_<versão>_amd64.deb   # instala, com o Java dentro
+java -jar dist/revolkov-vault-<versão>-linux.jar            # sem instalar; precisa do Java 21
+```
+
+Diferenças em relação ao Windows: não há Windows Hello, e a integração com o navegador só funciona no app instalado pelo `.deb`.
 
 ---
 

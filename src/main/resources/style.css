@@ -1,5 +1,7 @@
 /*
  * Tema visual do REVOLKOV VAULT (paleta escura + azul, baseada no logo).
+ * Mesma paleta do app do celular: azul-ardósia (não preto), o azul do escudo
+ * (#52b4ff) só no que é ação, superfícies leves e poucos contornos.
  *
  * Como funciona o CSS do JavaFX: é parecido com CSS de site, mas as
  * "classes" aqui (.button, .label, .text-field...) já vêm PRONTAS de
@@ -14,22 +16,28 @@
 
 /* Fundo geral da janela e fonte padrão de todo o app. */
 .root {
-    -fx-background-color: #0b0f1a;
+    -fx-background-color: #121824;
     -fx-font-family: "Segoe UI", sans-serif;
     /* Foco por teclado bem visível (acessibilidade): sem isto o anel de foco
        do tema Modena quase some no fundo escuro. */
-    -fx-focus-color: #3aa8ff;
-    -fx-faint-focus-color: rgba(58, 168, 255, 0.24);
+    -fx-focus-color: #52b4ff;
+    -fx-faint-focus-color: rgba(82, 180, 255, 0.24);
+    /* Cores das iniciais: cada selo traz as suas (Widgets.monogramColors);
+       estas são só o padrão, para selos sem serviço (notas seguras). */
+    -mono-bg-dark: rgba(152, 163, 181, 0.20);
+    -mono-ink-dark: #c3cede;
+    -mono-bg-light: rgba(91, 107, 134, 0.14);
+    -mono-ink-light: #4a5a72;
 }
 
 .label {
-    -fx-text-fill: #d7dce3;
+    -fx-text-fill: #d5dbe4;
 }
 
 /* --- Cartão do formulário: separa "compor uma credencial" da lista abaixo. --- */
 .form-card {
-    -fx-background-color: #0e1422;
-    -fx-border-color: #1c2740;
+    -fx-background-color: #1a2130;
+    -fx-border-color: #242d3c;
     -fx-border-width: 1px;
     -fx-border-radius: 8px;
     -fx-background-radius: 8px;
@@ -38,10 +46,10 @@
 
 /* --- Barra de status fixa no rodapé da janela --- */
 .status-bar {
-    -fx-background-color: #0f1420;
-    -fx-border-color: #24304a transparent transparent transparent;
+    -fx-background-color: #0f141e;
+    -fx-border-color: #1c2330 transparent transparent transparent;
     -fx-border-width: 1px 0 0 0;
-    -fx-padding: 7px 16px;
+    -fx-padding: 7px 18px;
     -fx-min-height: 30px;
 }
 
@@ -55,50 +63,50 @@
 /* O tamanho da fonte do título é definido dinamicamente pelo Java
    (MainApp.updateHeaderFontSize), então aqui só cuidamos de cor/peso. */
 .app-title {
-    -fx-text-fill: #e8ecf1;
+    -fx-text-fill: #e6eaf0;
     -fx-font-size: 28px;
     -fx-font-weight: bold;
 }
 
 .app-subtitle {
-    -fx-text-fill: #3aa8ff;
+    -fx-text-fill: #52b4ff;
     -fx-font-size: 12px;
 }
 
 /* --- Campos de texto (Serviço, Conta, Senha, busca, senha mestre) --- */
 .text-field, .password-field {
-    -fx-background-color: #131a2a;
-    -fx-text-fill: #e8ecf1;
-    -fx-prompt-text-fill: #6b7688; /* cor do texto de dica (placeholder) */
-    -fx-border-color: #24304a;
-    -fx-border-radius: 6px;
-    -fx-background-radius: 6px;
-    -fx-padding: 7px 10px; /* campos um pouco mais altos, respiram melhor */
-    -fx-highlight-fill: #3aa8ff; /* cor de fundo ao selecionar texto */
+    -fx-background-color: #1a2130;
+    -fx-text-fill: #e6eaf0;
+    -fx-prompt-text-fill: #8d98ab; /* cor do texto de dica (placeholder) */
+    -fx-border-color: #323c4e;
+    -fx-border-radius: 10px;
+    -fx-background-radius: 10px;
+    -fx-padding: 8px 12px; /* campos um pouco mais altos, respiram melhor */
+    -fx-highlight-fill: #52b4ff; /* cor de fundo ao selecionar texto */
 }
 
 .text-field:focused, .password-field:focused {
-    -fx-border-color: #3aa8ff;
+    -fx-border-color: #52b4ff;
     -fx-border-width: 1.4px;
 }
 
 /* --- Campo de notas (TextArea): o Modena traz um fundo claro por padrão --- */
 .text-area {
-    -fx-background-color: #131a2a;
-    -fx-text-fill: #e8ecf1;
-    -fx-prompt-text-fill: #6b7688;
-    -fx-border-color: #24304a;
-    -fx-border-radius: 6px;
-    -fx-background-radius: 6px;
-    -fx-highlight-fill: #3aa8ff;
+    -fx-background-color: #1a2130;
+    -fx-text-fill: #e6eaf0;
+    -fx-prompt-text-fill: #8d98ab;
+    -fx-border-color: #323c4e;
+    -fx-border-radius: 10px;
+    -fx-background-radius: 10px;
+    -fx-highlight-fill: #52b4ff;
 }
 
 .text-area .content {
-    -fx-background-color: #131a2a;
+    -fx-background-color: #1a2130;
 }
 
 .text-area:focused {
-    -fx-border-color: #3aa8ff;
+    -fx-border-color: #52b4ff;
     -fx-border-width: 1.4px;
 }
 
@@ -116,25 +124,25 @@
 }
 
 .spinner .text-field {
-    -fx-background-color: #131a2a;
-    -fx-text-fill: #e8ecf1;
-    -fx-border-color: #24304a;
+    -fx-background-color: #1a2130;
+    -fx-text-fill: #e6eaf0;
+    -fx-border-color: #323c4e;
 }
 
 .spinner .increment-arrow-button,
 .spinner .decrement-arrow-button {
-    -fx-background-color: #1a2233;
-    -fx-border-color: #24304a;
+    -fx-background-color: #202838;
+    -fx-border-color: #323c4e;
 }
 
 .spinner .increment-arrow-button:hover,
 .spinner .decrement-arrow-button:hover {
-    -fx-background-color: #24304a;
+    -fx-background-color: #323c4e;
 }
 
 .spinner .increment-arrow,
 .spinner .decrement-arrow {
-    -fx-background-color: #3aa8ff;
+    -fx-background-color: #52b4ff;
 }
 
 /* --- Botões ---
@@ -142,17 +150,17 @@
    .button-outline / .button-eye = secundária, contorno. .button-ghost =
    terciária ("deixa pra lá"), só texto. .button-danger = destrutiva. */
 .button {
-    -fx-background-color: #1f7fd6;
-    -fx-text-fill: white;
+    -fx-background-color: #52b4ff;
+    -fx-text-fill: #00213a;
     -fx-font-weight: bold;
     -fx-font-size: 13.5px;
-    -fx-background-radius: 6px;
+    -fx-background-radius: 10px;
     -fx-padding: 8px 16px;
     -fx-cursor: hand;
 }
 
 .button:hover {
-    -fx-background-color: #3aa8ff;
+    -fx-background-color: #7cc6ff;
 }
 
 /* Aplica quando o botão está com disableProperty() = true (ver MainApp:
@@ -165,15 +173,18 @@
    marcar a intenção no código; o contraste com os botões de contorno ao lado
    já basta para "puxar o olho". */
 .button-primary {
-    -fx-background-color: #2589e6;
+    -fx-background-color: #52b4ff;
+    -fx-background-radius: 20px;
+    -fx-padding: 9px 18px;
 }
 .button-primary:hover {
-    -fx-background-color: #3aa8ff;
+    -fx-background-color: #7cc6ff;
 }
 
 /* Estilo "perigo" (vermelho) usado só no botão Excluir, por ser destrutivo. */
 .button-danger {
     -fx-background-color: #dc2626;
+    -fx-text-fill: white;
 }
 
 .button-danger:hover {
@@ -186,11 +197,11 @@
    .button-outline é o mesmo visual com um nome que não amarra ao olho. */
 .button-eye, .button-outline {
     -fx-background-color: transparent;
-    -fx-border-color: #3aa8ff;
+    -fx-border-color: #52b4ff;
     -fx-border-width: 1.5px;
-    -fx-border-radius: 6px;
-    -fx-background-radius: 6px;
-    -fx-text-fill: #3aa8ff;
+    -fx-border-radius: 10px;
+    -fx-background-radius: 10px;
+    -fx-text-fill: #52b4ff;
     -fx-font-size: 13.5px;
     -fx-padding: 8px 14px;
     -fx-cursor: hand;
@@ -203,17 +214,17 @@
 /* Ação terciária "fantasma": só texto, para "Limpar" e afins. */
 .button-ghost {
     -fx-background-color: transparent;
-    -fx-text-fill: #9aa4b6;
+    -fx-text-fill: #a3adbd;
     -fx-font-weight: normal;
     -fx-font-size: 13.5px;
-    -fx-background-radius: 6px;
+    -fx-background-radius: 10px;
     -fx-padding: 8px 16px;
     -fx-cursor: hand;
 }
 
 .button-ghost:hover {
-    -fx-background-color: #1a2233;
-    -fx-text-fill: #e8ecf1;
+    -fx-background-color: #202838;
+    -fx-text-fill: #e6eaf0;
 }
 
 /* Controle compacto de tema: usa apenas sol/lua; o texto explicativo fica no tooltip. */
@@ -223,8 +234,8 @@
     -fx-max-width: 34px;
     -fx-max-height: 34px;
     -fx-padding: 0;
-    -fx-background-color: #131a2a;
-    -fx-border-color: #3aa8ff;
+    -fx-background-color: #1a2130;
+    -fx-border-color: #52b4ff;
     -fx-border-width: 1.5px;
     -fx-background-radius: 17px;
     -fx-border-radius: 17px;
@@ -233,25 +244,25 @@
 }
 
 .theme-toggle:hover {
-    -fx-background-color: #1d3858;
+    -fx-background-color: #1d3a5a;
     -fx-border-color: #8bd0ff;
 }
 
 /* ComboBox genérico (diálogo de importação). O .language-selector abaixo é
    mais específico e continua com o visual arredondado dele. */
 .combo-box {
-    -fx-background-color: #131a2a;
-    -fx-border-color: #24304a;
+    -fx-background-color: #1a2130;
+    -fx-border-color: #323c4e;
     -fx-border-width: 1px;
-    -fx-border-radius: 6px;
-    -fx-background-radius: 6px;
+    -fx-border-radius: 10px;
+    -fx-background-radius: 10px;
 }
 .combo-box:focused {
-    -fx-border-color: #3aa8ff;
+    -fx-border-color: #52b4ff;
 }
 .combo-box .list-cell {
     -fx-background-color: transparent;
-    -fx-text-fill: #e8ecf1;
+    -fx-text-fill: #e6eaf0;
     -fx-padding: 4px 8px;
 }
 .combo-box > .arrow-button {
@@ -263,44 +274,44 @@
 
 /* Seletor de idioma integrado à paleta do cofre. */
 .language-selector {
-    -fx-background-color: #131a2a;
-    -fx-border-color: #3aa8ff;
+    -fx-background-color: #1a2130;
+    -fx-border-color: #52b4ff;
     -fx-border-width: 1.5px;
     -fx-background-radius: 16px;
     -fx-border-radius: 16px;
     -fx-padding: 2px 8px;
     -fx-font-weight: bold;
 }
-.language-selector:hover { -fx-background-color: #1d3858; }
+.language-selector:hover { -fx-background-color: #1d3a5a; }
 .language-selector .list-cell { -fx-background-color: transparent; -fx-text-fill: #b9dfff; }
 .language-selector .arrow-button { -fx-background-color: transparent; }
 .language-selector .arrow { -fx-background-color: #77c4ff; }
-.combo-box-popup .list-view { -fx-background-color: #131a2a; -fx-border-color: #3aa8ff; }
-.combo-box-popup .list-cell { -fx-background-color: #131a2a; -fx-text-fill: #d7dce3; }
-.combo-box-popup .list-cell:hover { -fx-background-color: #1f7fd6; }
+.combo-box-popup .list-view { -fx-background-color: #1a2130; -fx-border-color: #52b4ff; }
+.combo-box-popup .list-cell { -fx-background-color: #1a2130; -fx-text-fill: #d5dbe4; }
+.combo-box-popup .list-cell:hover { -fx-background-color: #1d3a5a; }
 
 /* --- Checkboxes (Maiúsculas, Minúsculas, Números, Símbolos) --- */
 .check-box {
-    -fx-text-fill: #d7dce3;
+    -fx-text-fill: #d5dbe4;
 }
 
 /* ".box" é a "caixinha" quadrada do checkbox; ".mark" é o "check" (✓) que
    aparece dentro dela quando marcado. */
 .check-box .box {
-    -fx-background-color: #131a2a;
-    -fx-border-color: #4a5b7a;
+    -fx-background-color: #1a2130;
+    -fx-border-color: #5a6880;
     -fx-border-width: 1.5px;
     -fx-border-radius: 3px;
     -fx-background-radius: 3px;
 }
 
 .check-box:hover .box {
-    -fx-border-color: #3aa8ff;
+    -fx-border-color: #52b4ff;
 }
 
 .check-box:selected .box {
-    -fx-background-color: #1f7fd6;
-    -fx-border-color: #3aa8ff;
+    -fx-background-color: #52b4ff;
+    -fx-border-color: #52b4ff;
 }
 
 .check-box .mark {
@@ -308,7 +319,7 @@
 }
 
 .check-box:selected .mark {
-    -fx-background-color: white;
+    -fx-background-color: #00213a;
 }
 
 /* --- Radio buttons (opções da "Verificação de vazamentos") --- */
@@ -316,24 +327,24 @@
    ilegível sobre o fundo do diálogo. ".radio" é o círculo externo; ".dot" é
    o ponto de dentro que aparece quando a opção está marcada. */
 .radio-button {
-    -fx-text-fill: #d7dce3;
+    -fx-text-fill: #d5dbe4;
 }
 
 .radio-button .radio {
-    -fx-background-color: #131a2a;
-    -fx-border-color: #4a5b7a;
+    -fx-background-color: #1a2130;
+    -fx-border-color: #5a6880;
     -fx-border-width: 1.5px;
     -fx-border-radius: 1em;
     -fx-background-radius: 1em;
 }
 
 .radio-button:hover .radio {
-    -fx-border-color: #3aa8ff;
+    -fx-border-color: #52b4ff;
 }
 
 .radio-button:selected .radio {
-    -fx-background-color: #1f7fd6;
-    -fx-border-color: #3aa8ff;
+    -fx-background-color: #52b4ff;
+    -fx-border-color: #52b4ff;
 }
 
 .radio-button .dot {
@@ -342,24 +353,24 @@
 }
 
 .radio-button:selected .dot {
-    -fx-background-color: white;
+    -fx-background-color: #00213a;
 }
 
 /* --- Link discreto "Esqueci a senha mestre" (diálogo de desbloqueio) --- */
 /* De propósito apagado: é uma saída de emergência, não convida ao clique. */
 .reset-link {
-    -fx-text-fill: #6b7688;
+    -fx-text-fill: #8d98ab;
     -fx-border-color: transparent;
     -fx-underline: true;
     -fx-padding: 4 0 0 0;
 }
 
 .reset-link:hover {
-    -fx-text-fill: #3aa8ff;
+    -fx-text-fill: #52b4ff;
 }
 
 .reset-link:visited {
-    -fx-text-fill: #6b7688;
+    -fx-text-fill: #8d98ab;
 }
 
 /* --- Mensagens de status (embaixo dos botões do formulário) --- */
@@ -370,10 +381,10 @@
     -fx-font-weight: bold;
 }
 
-/* Cinza um pouco mais claro que antes (#8a94a6): melhora o contraste do
+/* Cinza um pouco mais claro que antes (#98a3b5): melhora o contraste do
    texto de status sobre o fundo quase preto da barra. */
 .status-neutral {
-    -fx-text-fill: #9aa4b6;
+    -fx-text-fill: #a3adbd;
 }
 
 /* --- Estado vazio da tabela (instrutivo) --- */
@@ -383,15 +394,15 @@
 }
 
 .empty-hint {
-    -fx-text-fill: #6b7688;
+    -fx-text-fill: #8d98ab;
     -fx-font-size: 11.5px;
 }
 
 /* --- Janela "Atalhos do teclado" --- */
 /* .kbd desenha cada tecla como uma "keycap" para facilitar a leitura rápida. */
 .kbd {
-    -fx-background-color: #1a2233;
-    -fx-border-color: #3a4a6a;
+    -fx-background-color: #202838;
+    -fx-border-color: #3b4659;
     -fx-border-width: 1px;
     -fx-border-radius: 4px;
     -fx-background-radius: 4px;
@@ -402,7 +413,7 @@
 }
 
 .shortcuts-group {
-    -fx-text-fill: #3aa8ff;
+    -fx-text-fill: #52b4ff;
     -fx-font-weight: bold;
     -fx-font-size: 11px;
 }
@@ -417,9 +428,9 @@
 }
 
 .progress-bar > .track {
-    -fx-background-color: #131a2a;
+    -fx-background-color: #1a2130;
     -fx-background-radius: 4px;
-    -fx-border-color: #24304a;
+    -fx-border-color: #323c4e;
     -fx-border-radius: 4px;
 }
 
@@ -431,21 +442,21 @@
 
 /* --- Tabela de credenciais salvas --- */
 .table-view {
-    -fx-background-color: #0f1420;
-    -fx-control-inner-background: #0f1420;
+    -fx-background-color: #0f141e;
+    -fx-control-inner-background: #0f141e;
     -fx-table-cell-border-color: transparent;
 }
 
 .table-view .column-header-background {
-    -fx-background-color: #131a2a;
+    -fx-background-color: #1a2130;
 }
 
 .table-view .column-header, .table-view .filler {
-    -fx-background-color: #131a2a;
+    -fx-background-color: #1a2130;
 }
 
 .table-view .column-header .label {
-    -fx-text-fill: #3aa8ff;
+    -fx-text-fill: #52b4ff;
     -fx-font-weight: bold;
 }
 
@@ -453,29 +464,29 @@
    facilita acompanhar uma linha com o olho numa tabela grande. Linhas um
    pouco mais altas (34px) deixam a leitura menos apertada. */
 .table-row-cell {
-    -fx-background-color: #0f1420;
-    -fx-text-fill: #d7dce3;
+    -fx-background-color: #0f141e;
+    -fx-text-fill: #d5dbe4;
     -fx-cell-size: 34px;
 }
 
 .table-row-cell:odd {
-    -fx-background-color: #121826;
+    -fx-background-color: #161d2a;
 }
 
 .table-row-cell:hover {
-    -fx-background-color: #1a2336;
+    -fx-background-color: #202838;
 }
 
 .table-row-cell:selected {
-    -fx-background-color: #1f7fd6;
+    -fx-background-color: #1d3a5a;
 }
 
 .table-row-cell:selected:hover {
-    -fx-background-color: #2a8ae0;
+    -fx-background-color: #234670;
 }
 
 .table-view .table-cell {
-    -fx-text-fill: #d7dce3;
+    -fx-text-fill: #d5dbe4;
     -fx-padding: 0 10px;
     -fx-alignment: center-left;
 }
@@ -485,19 +496,19 @@
    MainApp.applyTheme() aplica esse mesmo style.css em cada diálogo pra
    manter a identidade visual escura em toda a aplicação. */
 .dialog-pane {
-    -fx-background-color: #131a2a;
+    -fx-background-color: #1a2130;
 }
 
 .dialog-pane .header-panel {
-    -fx-background-color: #0f1420;
+    -fx-background-color: #0f141e;
 }
 
 .dialog-pane .header-panel .label {
-    -fx-text-fill: #e8ecf1;
+    -fx-text-fill: #e6eaf0;
 }
 
 .dialog-pane .content.label {
-    -fx-text-fill: #d7dce3;
+    -fx-text-fill: #d5dbe4;
 }
 
 /* --- Barra de rolagem (tabela de credenciais, listas, diálogos) --- */
@@ -539,23 +550,23 @@
    o mouse. Os insets deixam ele mais fino que a área clicável da barra —
    ou seja, continua fácil de agarrar, mas visualmente leve. */
 .scroll-bar:vertical > .thumb {
-    -fx-background-color: #2c3a55;
+    -fx-background-color: #3b4659;
     -fx-background-radius: 6px;
     -fx-background-insets: 0 2 0 2;
 }
 
 .scroll-bar:horizontal > .thumb {
-    -fx-background-color: #2c3a55;
+    -fx-background-color: #3b4659;
     -fx-background-radius: 6px;
     -fx-background-insets: 2 0 2 0;
 }
 
 .scroll-bar > .thumb:hover {
-    -fx-background-color: #3d5580;
+    -fx-background-color: #4c5a72;
 }
 
 .scroll-bar > .thumb:pressed {
-    -fx-background-color: #3aa8ff;
+    -fx-background-color: #52b4ff;
 }
 
 /* Esconde as setinhas das pontas: sem elas a barra fica mais limpa e o
@@ -598,33 +609,40 @@
    do resto. Estilizamos a barra, cada "botão" de menu e o popup que ele abre
    (o .context-menu / .menu-item vale também para o menu de idioma no futuro). */
 .menu-bar {
-    -fx-background-color: #0f1420;
-    -fx-border-color: transparent transparent #24304a transparent;
+    -fx-background-color: #0f141e;
+    -fx-border-color: transparent transparent #323c4e transparent;
     -fx-border-width: 0 0 1px 0;
 }
 
 .menu-bar .label {
-    -fx-text-fill: #d7dce3;
+    -fx-text-fill: #d5dbe4;
 }
 
 .menu-bar > .container > .menu-button:hover,
 .menu-bar > .container > .menu-button:focused,
 .menu-bar > .container > .menu-button:showing {
-    -fx-background-color: #1d3858;
+    -fx-background-color: #1d3a5a;
 }
 
 .context-menu {
-    -fx-background-color: #131a2a;
-    -fx-border-color: #3aa8ff;
+    -fx-background-color: #1a2130;
+    -fx-border-color: #323c4e;
     -fx-border-width: 1px;
+    -fx-background-radius: 10px;
+    -fx-border-radius: 10px;
+    -fx-padding: 5px;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.35), 14, 0, 0, 4);
 }
+.context-menu .menu-item { -fx-padding: 6px 14px; -fx-background-radius: 6px; }
+.context-menu .separator .line { -fx-border-color: #2c3646 transparent transparent transparent; -fx-padding: 0; }
+.context-menu .menu-item-danger .label { -fx-text-fill: #ff8a8a; }
 
 .menu-item .label {
-    -fx-text-fill: #d7dce3;
+    -fx-text-fill: #d5dbe4;
 }
 
 .menu-item:focused {
-    -fx-background-color: #1f7fd6;
+    -fx-background-color: #1d3a5a;
 }
 
 .menu-item:focused .label {
@@ -636,15 +654,15 @@
    clicável (.title) e deixamos o corpo (.content) transparente, para ele
    continuar no fundo escuro do formulário. */
 .options-pane > .title {
-    -fx-background-color: #131a2a;
-    -fx-border-color: #24304a;
+    -fx-background-color: #1a2130;
+    -fx-border-color: #323c4e;
     -fx-border-radius: 4px;
     -fx-background-radius: 4px;
     -fx-padding: 4px 8px;
 }
 
 .options-pane > .title:hover {
-    -fx-background-color: #1d3858;
+    -fx-background-color: #1d3a5a;
 }
 
 .options-pane > .title > .text {
@@ -669,8 +687,8 @@
     -fx-graphic-text-gap: 8px;
     -fx-cursor: hand;
 }
-.disclosure:hover { -fx-background-color: #172233; }
-.disclosure:focused { -fx-border-color: #3aa8ff; }
+.disclosure:hover { -fx-background-color: #202838; }
+.disclosure:focused { -fx-border-color: #52b4ff; }
 .disclosure-arrow { -fx-fill: #77c4ff; }
 .disclosure-body { -fx-padding: 0 0 0 22px; }
 
@@ -686,116 +704,122 @@
 
 /* --- Trilha de navegação à esquerda --- */
 .nav-rail {
-    -fx-background-color: #0d1420;
-    -fx-border-color: transparent #1c2740 transparent transparent;
+    -fx-background-color: #0f141e;
+    -fx-border-color: transparent #1c2330 transparent transparent;
     -fx-border-width: 0 1px 0 0;
-    -fx-padding: 16px 12px;
+    -fx-padding: 20px 14px 16px 14px;
 }
 .nav-brand-row { -fx-padding: 2px 6px 10px 6px; }
 .nav-brand {
-    -fx-text-fill: #e8ecf1;
+    -fx-text-fill: #e6eaf0;
     -fx-font-weight: bold;
     -fx-font-size: 14px;
     -fx-line-spacing: -3px;
 }
 .nav-divider {
-    -fx-background-color: #1c2740;
+    -fx-background-color: #242d3c;
     -fx-background-radius: 1px;
 }
 /* Peso fixo (semibold) sempre: assim marcar o item ativo troca só a cor e o
    fundo, sem alargar o texto e cortar rótulos longos ("Configurações"). */
 .nav-item {
     -fx-background-color: transparent;
-    -fx-text-fill: #b2bed0;
+    -fx-text-fill: #a9b4c5;
     -fx-font-weight: bold;
     -fx-font-size: 14px;
     -fx-padding: 10px 12px;
-    -fx-background-radius: 8px;
+    -fx-background-radius: 10px;
     -fx-cursor: hand;
 }
-.nav-item:hover { -fx-background-color: #172233; -fx-text-fill: #e8ecf1; }
+.nav-item:hover { -fx-background-color: #202838; -fx-text-fill: #e6eaf0; }
 .nav-item:active {
-    -fx-background-color: #1763bd;
-    -fx-text-fill: white;
+    -fx-background-color: #1d3a5a;
+    -fx-text-fill: #d3eaff;
 }
 .nav-lock {
     -fx-background-color: transparent;
-    -fx-border-color: #2c3a55;
+    -fx-border-color: #3b4659;
     -fx-border-width: 1px;
-    -fx-border-radius: 8px;
-    -fx-background-radius: 8px;
-    -fx-text-fill: #d7dce3;
+    -fx-border-radius: 10px;
+    -fx-background-radius: 10px;
+    -fx-text-fill: #d5dbe4;
     -fx-font-weight: bold;
     -fx-padding: 9px 12px;
     -fx-alignment: center;
     -fx-cursor: hand;
 }
-.nav-lock:hover { -fx-background-color: #172233; -fx-border-color: #3aa8ff; }
+.nav-lock:hover { -fx-background-color: #202838; -fx-border-color: #52b4ff; }
 
 /* --- Área de página (barra + conteúdo roteado) --- */
-.page-host { -fx-background-color: #0b0f1a; }
-.page-bar {
-    -fx-padding: 16px 22px;
-    -fx-border-color: transparent transparent #1c2740 transparent;
-    -fx-border-width: 0 0 1px 0;
+.page-host {
+    /* Brilho azul do escudo atrás do topo, como no celular: identidade sem fechar a tela. */
+    -fx-background-color: #121824,
+        linear-gradient(from 0px 0px to 0px 300px, rgba(82, 180, 255, 0.075), rgba(82, 180, 255, 0));
 }
-.page-title { -fx-text-fill: #f4f7fb; -fx-font-size: 22px; -fx-font-weight: bold; }
-.page-subtitle { -fx-text-fill: #8a94a6; -fx-font-size: 12px; }
+.page-bar {
+    -fx-padding: 24px 28px 16px 28px;
+    -fx-border-color: transparent;
+    -fx-border-width: 0;
+}
+.page-title { -fx-text-fill: #f1f4f8; -fx-font-size: 26px; -fx-font-weight: bold; }
+.page-subtitle { -fx-text-fill: #98a3b5; -fx-font-size: 12.5px; }
 .page-scroll { -fx-background-color: transparent; }
 .page-scroll > .viewport { -fx-background-color: transparent; }
-.page-body { -fx-padding: 22px; -fx-max-width: 640px; }
+.page-body { -fx-padding: 8px 28px 28px 28px; -fx-max-width: 640px; }
 
 /* --- Página "Meu cofre": lista + detalhes --- */
 .vault-view { -fx-padding: 0; }
 .list-column {
-    -fx-padding: 16px 14px;
-    -fx-border-color: transparent #1c2740 transparent transparent;
-    -fx-border-width: 0 1px 0 0;
+    -fx-padding: 4px 14px 14px 22px;
+    -fx-border-color: transparent;
+    -fx-border-width: 0;
 }
-.credential-list { -fx-background-color: transparent; }
+.credential-list { -fx-background-color: transparent; -fx-background-insets: 0; -fx-padding: 0; }
 .credential-list .list-cell {
     -fx-background-color: transparent;
-    -fx-padding: 8px 10px;
-    -fx-background-radius: 8px;
+    -fx-padding: 9px 10px;
+    -fx-background-radius: 12px;
+    -fx-border-color: transparent transparent #1e2634 transparent;
+    -fx-border-width: 0 0 1px 0;
 }
-.credential-list .list-cell:filled:hover { -fx-background-color: #141d2b; }
-/* Seleção: fundo discreto + marcador azul de 3px na LATERAL ESQUERDA. A ordem
-   de -fx-border-color é topo, direita, baixo, esquerda — a cor vai na última.
-   O padding esquerdo desconta os 3px, para o conteúdo não "pular" ao selecionar. */
+.credential-list .corner { -fx-background-color: transparent; }
+.credential-list .list-cell:empty { -fx-border-color: transparent; }
+.credential-list .list-cell:filled:hover { -fx-background-color: #1a2230; }
+/* Seleção: só um fundo azul suave e arredondado (sem marcador lateral). */
 .credential-list .list-cell:filled:selected {
-    -fx-background-color: #142438;
-    -fx-border-color: transparent transparent transparent #3aa8ff;
-    -fx-border-width: 0 0 0 3px;
-    -fx-padding: 8px 10px 8px 7px;
+    -fx-background-color: #1b2c42;
+    -fx-border-color: transparent;
 }
-.credential-list .list-cell:filled:selected:focused { -fx-background-color: #17304b; }
+.credential-list .list-cell:filled:selected:focused { -fx-background-color: #1e3350; }
 /* Selo da credencial: iniciais geradas localmente (ver Monogram.java). */
 .monogram {
     -fx-min-width: 34px; -fx-min-height: 34px;
     -fx-max-width: 34px; -fx-max-height: 34px;
     -fx-alignment: center;
-    -fx-text-fill: white;
+    -fx-background-color: -mono-bg-dark;
+    -fx-text-fill: -mono-ink-dark;
     -fx-font-weight: bold;
     -fx-font-size: 13px;
-    -fx-background-radius: 8px;
+    -fx-background-radius: 11px;
 }
 .monogram-3 { -fx-font-size: 10.5px; }
-.cell-name { -fx-text-fill: #e8ecf1; -fx-font-size: 14px; -fx-font-weight: bold; }
-.cell-account { -fx-text-fill: #8a94a6; -fx-font-size: 12.5px; }
+.cell-name { -fx-text-fill: #e6eaf0; -fx-font-size: 14px; -fx-font-weight: bold; }
+.cell-account { -fx-text-fill: #98a3b5; -fx-font-size: 12.5px; }
 
 /* --- Painel de detalhes --- */
-.detail-area { -fx-background-color: #0b0f1a; }
-.detail-body { -fx-padding: 18px 22px; -fx-max-width: 720px; }
+.detail-area { -fx-background-color: transparent; }
+.detail-body { -fx-padding: 4px 28px 22px 24px; -fx-max-width: 720px; }
 .detail-monogram {
     -fx-min-width: 48px; -fx-min-height: 48px;
     -fx-max-width: 48px; -fx-max-height: 48px;
     -fx-alignment: center;
-    -fx-text-fill: white; -fx-font-weight: bold; -fx-font-size: 17px;
-    -fx-background-radius: 10px;
+    -fx-background-color: -mono-bg-dark;
+    -fx-text-fill: -mono-ink-dark; -fx-font-weight: bold; -fx-font-size: 17px;
+    -fx-background-radius: 15px;
 }
 .detail-monogram-3 { -fx-font-size: 14px; }
-.detail-title { -fx-text-fill: #f4f7fb; -fx-font-size: 21px; -fx-font-weight: bold; }
-.detail-kind { -fx-text-fill: #8a94a6; -fx-font-size: 12.5px; }
+.detail-title { -fx-text-fill: #f1f4f8; -fx-font-size: 22px; -fx-font-weight: bold; }
+.detail-kind { -fx-text-fill: #98a3b5; -fx-font-size: 12.5px; }
 
 /* "Mais ações": só o ícone de reticências, mesma caixa de 34x34 dos outros
    botões de ícone; a seta padrão do MenuButton some. */
@@ -812,57 +836,57 @@
 .detail-more > .label { -fx-padding: 0; -fx-alignment: center; }
 .detail-more > .arrow-button { -fx-padding: 0; }
 .detail-more > .arrow-button > .arrow { -fx-shape: null; -fx-padding: 0; -fx-background-color: transparent; }
-.detail-more:hover, .detail-more:showing { -fx-background-color: #172233; }
-.detail-more:focused { -fx-border-color: #3aa8ff; }
+.detail-more:hover, .detail-more:showing { -fx-background-color: #202838; }
+.detail-more:focused { -fx-border-color: #52b4ff; }
 
 /* Secundário NEUTRO (Editar, Abrir site): sem o azul, para não competir com
    os dados nem com "Copiar senha", que segue em contorno azul. */
 .button-secondary {
-    -fx-background-color: #172133;
-    -fx-border-color: #2c3a55; -fx-border-width: 1px;
-    -fx-border-radius: 6px; -fx-background-radius: 6px;
-    -fx-text-fill: #d7dce3;
+    -fx-background-color: #1f2737;
+    -fx-border-color: #2c3646; -fx-border-width: 1px;
+    -fx-border-radius: 10px; -fx-background-radius: 10px;
+    -fx-text-fill: #d5dbe4;
     -fx-font-size: 13.5px;
     -fx-font-weight: normal;
     -fx-padding: 7px 14px;
     -fx-cursor: hand;
 }
-.button-secondary:hover { -fx-background-color: #1d2a40; -fx-text-fill: #f4f7fb; }
-.button-secondary:focused { -fx-border-color: #3aa8ff; }
+.button-secondary:hover { -fx-background-color: #283244; -fx-text-fill: #f1f4f8; }
+.button-secondary:focused { -fx-border-color: #52b4ff; }
 .button-outline:focused, .button-eye:focused { -fx-border-color: #8fd0ff; }
 
 /* Ícones de traço do app (ver AppIcons.java): a cor vem daqui, por tema. */
 .app-icon {
     -fx-fill: transparent;
-    -fx-stroke: #b2bed0;
+    -fx-stroke: #a9b4c5;
     -fx-stroke-width: 1.8;
     -fx-stroke-line-cap: round;
     -fx-stroke-line-join: round;
 }
 .app-icon-dots {
     -fx-fill: transparent;
-    -fx-stroke: #b2bed0;
+    -fx-stroke: #a9b4c5;
     -fx-stroke-width: 3.2;
     -fx-stroke-line-cap: round;
 }
-.icon-button:hover .app-icon, .detail-more:hover .app-icon-dots { -fx-stroke: #f4f7fb; }
+.icon-button:hover .app-icon, .detail-more:hover .app-icon-dots { -fx-stroke: #f1f4f8; }
 .icon-button:disabled .app-icon { -fx-stroke: #4a5568; }
 .detail-card {
-    -fx-background-color: #131a2a;
-    -fx-border-color: #1c2740; -fx-border-width: 1px;
-    -fx-border-radius: 10px; -fx-background-radius: 10px;
-    -fx-padding: 14px 16px;
+    -fx-background-color: #1a2130;
+    -fx-border-color: #242d3c; -fx-border-width: 1px;
+    -fx-border-radius: 16px; -fx-background-radius: 16px;
+    -fx-padding: 8px 18px;
 }
 .detail-row { -fx-padding: 9px 0; }
-.detail-field-label { -fx-text-fill: #8a94a6; -fx-font-size: 12.5px; }
-.detail-value { -fx-text-fill: #e8ecf1; -fx-font-size: 14px; }
+.detail-field-label { -fx-text-fill: #98a3b5; -fx-font-size: 12.5px; }
+.detail-value { -fx-text-fill: #e6eaf0; -fx-font-size: 14px; }
 .detail-value-mono {
-    -fx-text-fill: #e8ecf1;
+    -fx-text-fill: #e6eaf0;
     -fx-font-family: "Consolas", "Courier New", monospace;
     -fx-font-size: 14.5px;
 }
-.detail-notes { -fx-text-fill: #d7dce3; -fx-font-size: 13.5px; }
-.detail-value-placeholder { -fx-text-fill: #6f7a8d; -fx-font-size: 14px; -fx-font-style: italic; }
+.detail-notes { -fx-text-fill: #d5dbe4; -fx-font-size: 13.5px; }
+.detail-value-placeholder { -fx-text-fill: #8d98ab; -fx-font-size: 14px; -fx-font-style: italic; }
 
 /* --- Faixa de verificação de vazamentos (um ícone, quatro estados) --- */
 .leak-banner {
@@ -871,42 +895,42 @@
     -fx-border-width: 1px;
     -fx-background-color: transparent; -fx-border-color: transparent;
 }
-.leak-headline { -fx-text-fill: #b2bed0; -fx-font-size: 13px; }
-.leak-detail { -fx-text-fill: #8a94a6; -fx-font-size: 12px; }
+.leak-headline { -fx-text-fill: #a9b4c5; -fx-font-size: 13px; }
+.leak-detail { -fx-text-fill: #98a3b5; -fx-font-size: 12px; }
 .leak-banner-pwned { -fx-background-color: rgba(255, 140, 66, 0.08); -fx-border-color: rgba(255, 140, 66, 0.35); }
 .leak-banner-pwned .leak-headline { -fx-text-fill: #ffb27f; -fx-font-weight: bold; }
 .leak-banner-pwned .leak-detail { -fx-text-fill: #d9c2b2; }
 .leak-banner-pwned .app-icon { -fx-stroke: #ff9a57; }
 .leak-banner-clean .app-icon { -fx-stroke: #4ade80; }
 .leak-banner-failed .app-icon { -fx-stroke: #e0b84a; }
-.leak-banner-unchecked .app-icon { -fx-stroke: #6f7a8d; }
+.leak-banner-unchecked .app-icon { -fx-stroke: #8d98ab; }
 
 /* --- Rótulos de campo (formulário no painel) --- */
-.field-label { -fx-text-fill: #b2bed0; -fx-font-size: 13px; -fx-font-weight: bold; }
+.field-label { -fx-text-fill: #a9b4c5; -fx-font-size: 13px; -fx-font-weight: bold; }
 .field-block { -fx-padding: 4px 0; }
 
 /* --- Botão só-ícone (copiar, revelar, abrir link) --- */
 .icon-button {
     -fx-background-color: transparent;
     -fx-border-color: transparent; -fx-border-width: 1px;
-    -fx-border-radius: 6px; -fx-background-radius: 6px;
-    -fx-text-fill: #b2bed0;
+    -fx-border-radius: 8px; -fx-background-radius: 8px;
+    -fx-text-fill: #a9b4c5;
     -fx-min-width: 34px; -fx-min-height: 34px;
     -fx-pref-width: 34px; -fx-pref-height: 34px;
     -fx-padding: 0;
     -fx-alignment: center;
     -fx-cursor: hand;
 }
-.icon-button:hover { -fx-background-color: #172233; -fx-text-fill: #e8ecf1; }
-.icon-button:focused { -fx-border-color: #3aa8ff; }
+.icon-button:hover { -fx-background-color: #202838; -fx-text-fill: #e6eaf0; }
+.icon-button:focused { -fx-border-color: #52b4ff; }
 
 .detail-back-bar { -fx-padding: 10px 14px 0 14px; }
 
 /* Divisórias internas do cartão de detalhes: um fio discreto, não um traço forte. */
-.detail-card .separator .line { -fx-border-color: #1c2740 transparent transparent transparent; }
+.detail-card .separator .line { -fx-border-color: #242d3c transparent transparent transparent; }
 
-.field-help { -fx-text-fill: #9aa4b6; -fx-font-size: 12.5px; }
-.security-result { -fx-text-fill: #e8ecf1; -fx-font-size: 13.5px; -fx-padding: 6px 0 0 0; }
+.field-help { -fx-text-fill: #a3adbd; -fx-font-size: 12.5px; }
+.security-result { -fx-text-fill: #e6eaf0; -fx-font-size: 13.5px; -fx-padding: 6px 0 0 0; }
 .security-result-pwned { -fx-text-fill: #ff8c42; -fx-font-weight: bold; -fx-font-size: 13.5px; -fx-padding: 6px 0 0 0; }
 
 /* --- Faixa de aviso dispensável (resumo de senhas duplicadas na abertura) ---
@@ -932,7 +956,7 @@
 .security-tabs > .tab-header-area { -fx-padding: 0; }
 .security-tabs > .tab-header-area > .tab-header-background {
     -fx-background-color: transparent;
-    -fx-border-color: transparent transparent #1c2740 transparent;
+    -fx-border-color: transparent transparent #242d3c transparent;
     -fx-border-width: 0 0 1px 0;
 }
 .security-tabs > .tab-header-area > .headers-region > .tab {
@@ -945,30 +969,30 @@
     -fx-cursor: hand;
 }
 .security-tabs > .tab-header-area > .headers-region > .tab:selected {
-    -fx-border-color: transparent transparent #3aa8ff transparent;
+    -fx-border-color: transparent transparent #52b4ff transparent;
 }
 .security-tabs > .tab-header-area > .headers-region > .tab .tab-label {
-    -fx-text-fill: #8a94a6; -fx-font-size: 13.5px; -fx-font-weight: bold;
+    -fx-text-fill: #98a3b5; -fx-font-size: 13.5px; -fx-font-weight: bold;
 }
-.security-tabs > .tab-header-area > .headers-region > .tab:hover .tab-label { -fx-text-fill: #e8ecf1; }
-.security-tabs > .tab-header-area > .headers-region > .tab:selected .tab-label { -fx-text-fill: #f4f7fb; }
+.security-tabs > .tab-header-area > .headers-region > .tab:hover .tab-label { -fx-text-fill: #e6eaf0; }
+.security-tabs > .tab-header-area > .headers-region > .tab:selected .tab-label { -fx-text-fill: #f1f4f8; }
 /* Foco de teclado: contorno discreto em volta do rótulo, não a moldura do modena. */
 .security-tabs > .tab-header-area > .headers-region > .tab:selected .focus-indicator {
     -fx-border-color: transparent;
 }
 .security-tabs:focused > .tab-header-area > .headers-region > .tab:selected .focus-indicator {
-    -fx-border-color: #3aa8ff; -fx-border-width: 1px; -fx-border-radius: 4px; -fx-border-insets: -3px -6px;
+    -fx-border-color: #52b4ff; -fx-border-width: 1px; -fx-border-radius: 4px; -fx-border-insets: -3px -6px;
 }
 .security-tabs > .tab-content-area { -fx-background-color: transparent; -fx-padding: 18px 0 0 0; }
 .tab-warning { -fx-text-fill: #ff8c42; -fx-font-weight: bold; }
 
 .security-card { -fx-padding: 16px 18px; }
-.security-card-title { -fx-text-fill: #f4f7fb; -fx-font-size: 15px; -fx-font-weight: bold; }
-.security-state { -fx-text-fill: #e8ecf1; -fx-font-size: 18px; -fx-font-weight: bold; }
+.security-card-title { -fx-text-fill: #f1f4f8; -fx-font-size: 15px; -fx-font-weight: bold; }
+.security-state { -fx-text-fill: #e6eaf0; -fx-font-size: 18px; -fx-font-weight: bold; }
 .security-state-ok { -fx-text-fill: #4ade80; -fx-font-size: 18px; -fx-font-weight: bold; }
 .security-state-pwned { -fx-text-fill: #ff8c42; -fx-font-size: 18px; -fx-font-weight: bold; }
-.security-next { -fx-text-fill: #d7dce3; -fx-font-size: 13.5px; }
-.security-autosave { -fx-text-fill: #8a94a6; -fx-font-size: 12px; -fx-font-style: italic; }
+.security-next { -fx-text-fill: #d5dbe4; -fx-font-size: 13.5px; }
+.security-autosave { -fx-text-fill: #98a3b5; -fx-font-size: 12px; -fx-font-style: italic; }
 .security-access { -fx-max-width: 640px; }
 .recovery-off { -fx-text-fill: #ff8c42; -fx-font-weight: bold; }
 
@@ -976,13 +1000,13 @@
 .affected-row {
     -fx-background-color: transparent;
     -fx-background-radius: 8px;
-    -fx-text-fill: #e8ecf1;
+    -fx-text-fill: #e6eaf0;
     -fx-font-weight: normal;
     -fx-padding: 6px 8px;
     -fx-cursor: hand;
 }
-.affected-row:hover { -fx-background-color: #141d2b; }
-.affected-row:focused { -fx-background-color: #17314e; }
+.affected-row:hover { -fx-background-color: #1b2331; }
+.affected-row:focused { -fx-background-color: #203550; }
 
 /* Destrutiva secundária (Remover a frase): contorno vermelho, sem preenchimento. */
 .button-danger-outline {
@@ -999,17 +1023,17 @@
 /* --- Página "Backups": cartão principal, restaurar e migração --- */
 .backup-page { -fx-max-width: 820px; -fx-spacing: 14px; }
 .backup-card { -fx-padding: 16px 18px; }
-.backup-card-main { -fx-background-color: #151e31; -fx-border-color: #26344f; }
-.backup-card-title { -fx-text-fill: #f4f7fb; -fx-font-size: 17px; -fx-font-weight: bold; }
-.backup-card-title-secondary { -fx-text-fill: #e8ecf1; -fx-font-size: 15px; -fx-font-weight: bold; }
-.backup-status { -fx-text-fill: #d7dce3; -fx-font-size: 13px; }
-.backup-desc { -fx-text-fill: #9aa4b6; -fx-font-size: 13px; }
-.backup-dot-none, .backup-dot-unknown { -fx-fill: #6f7a8d; }
+.backup-card-main { -fx-background-color: #1c2433; -fx-border-color: #2c3646; }
+.backup-card-title { -fx-text-fill: #f1f4f8; -fx-font-size: 17px; -fx-font-weight: bold; }
+.backup-card-title-secondary { -fx-text-fill: #e6eaf0; -fx-font-size: 15px; -fx-font-weight: bold; }
+.backup-status { -fx-text-fill: #d5dbe4; -fx-font-size: 13px; }
+.backup-desc { -fx-text-fill: #a3adbd; -fx-font-size: 13px; }
+.backup-dot-none, .backup-dot-unknown { -fx-fill: #8d98ab; }
 .backup-dot-changed { -fx-fill: #f5a524; }
 .backup-dot-up_to_date { -fx-fill: #4ade80; }
 .backup-facts { -fx-padding: 2px 0 0 40px; }
 .backup-card .field-help { -fx-padding: 0 0 0 40px; }
-.backup-rule { -fx-min-height: 1px; -fx-max-height: 1px; -fx-pref-height: 1px; -fx-background-color: #1c2740; }
+.backup-rule { -fx-min-height: 1px; -fx-max-height: 1px; -fx-pref-height: 1px; -fx-background-color: #242d3c; }
 .backup-icon { -fx-min-width: 26px; -fx-pref-width: 26px; -fx-alignment: top-center; -fx-padding: 2px 0 0 0; }
 .app-icon-large {
     -fx-fill: transparent;
@@ -1019,21 +1043,21 @@
     -fx-stroke-line-join: round;
 }
 .backup-migration { -fx-padding: 10px 0 0 0; }
-.backup-section-label { -fx-text-fill: #8a94a6; -fx-font-size: 12.5px; -fx-font-weight: bold; }
+.backup-section-label { -fx-text-fill: #98a3b5; -fx-font-size: 12.5px; -fx-font-weight: bold; }
 .backup-migration-row { -fx-padding: 4px 18px 4px 18px; }
 
 /* --- Segurança: falha visível, progresso e lista "Precisam de atenção" --- */
 .security-failed { -fx-text-fill: #ffb27f; -fx-font-size: 13px; -fx-font-weight: bold; }
-.leak-progress { -fx-accent: #3aa8ff; -fx-pref-height: 8px; }
-.leak-progress > .track { -fx-background-color: #1c2740; -fx-background-radius: 4px; }
+.leak-progress { -fx-accent: #52b4ff; -fx-pref-height: 8px; }
+.leak-progress > .track { -fx-background-color: #242d3c; -fx-background-radius: 4px; }
 .leak-progress > .bar { -fx-background-radius: 4px; -fx-background-insets: 0; }
-.attention-subgroup { -fx-text-fill: #8a94a6; -fx-font-size: 12px; -fx-padding: 6px 0 0 0; }
+.attention-subgroup { -fx-text-fill: #98a3b5; -fx-font-size: 12px; -fx-padding: 6px 0 0 0; }
 
-.detail-dates { -fx-text-fill: #6f7a8d; -fx-font-size: 11.5px; -fx-padding: 2px 0 0 2px; }
+.detail-dates { -fx-text-fill: #8d98ab; -fx-font-size: 11.5px; -fx-padding: 2px 0 0 2px; }
 
 /* --- Desbloqueio: conteúdo compacto, mantendo a barra nativa da janela. --- */
 .dialog-pane.unlock-dialog {
-    -fx-background-color: #101725;
+    -fx-background-color: #161d2a;
     -fx-padding: 0;
 }
 .unlock-dialog > .content { -fx-padding: 0; }
@@ -1050,14 +1074,14 @@
     -fx-alignment: top-center;
 }
 .unlock-dialog .unlock-title {
-    -fx-text-fill: #f4f7fb;
+    -fx-text-fill: #f1f4f8;
     -fx-font-size: 24px;
     -fx-font-weight: 600;
     -fx-alignment: center;
     -fx-text-alignment: center;
 }
 .unlock-dialog .unlock-subtitle {
-    -fx-text-fill: #b2bed0;
+    -fx-text-fill: #a9b4c5;
     -fx-font-size: 14px;
     -fx-alignment: center;
     -fx-text-alignment: center;
@@ -1068,11 +1092,11 @@
     -fx-font-weight: 600;
 }
 .unlock-dialog .unlock-password-row {
-    -fx-background-color: #151f30;
+    -fx-background-color: #1a2130;
     -fx-border-color: #63748d;
     -fx-border-width: 1px;
-    -fx-border-radius: 8px;
-    -fx-background-radius: 8px;
+    -fx-border-radius: 10px;
+    -fx-background-radius: 10px;
     -fx-min-height: 44px;
     -fx-alignment: center-left;
 }
@@ -1087,7 +1111,7 @@
     -fx-border-color: transparent;
     -fx-border-width: 0;
     -fx-padding: 10px 12px;
-    -fx-text-fill: #f4f7fb;
+    -fx-text-fill: #f1f4f8;
     -fx-prompt-text-fill: #a1aec1;
     -fx-font-size: 15px;
     -fx-highlight-fill: #1763bd;
@@ -1106,31 +1130,31 @@
     -fx-pref-height: 38px;
     -fx-padding: 0;
     -fx-alignment: center;
-    -fx-text-fill: #b2bed0;
+    -fx-text-fill: #a9b4c5;
     -fx-cursor: hand;
 }
-.unlock-dialog .unlock-eye:hover { -fx-background-color: #26334a; }
+.unlock-dialog .unlock-eye:hover { -fx-background-color: #283244; }
 .unlock-dialog .unlock-eye:focused { -fx-border-color: #65b9ff; }
-.unlock-dialog .unlock-eye .app-icon { -fx-stroke: #b2bed0; }
-.unlock-dialog .unlock-eye:hover .app-icon { -fx-stroke: #f4f7fb; }
+.unlock-dialog .unlock-eye .app-icon { -fx-stroke: #a9b4c5; }
+.unlock-dialog .unlock-eye:hover .app-icon { -fx-stroke: #f1f4f8; }
 .unlock-dialog .unlock-submit {
-    -fx-background-color: #1763bd;
-    -fx-text-fill: #ffffff;
+    -fx-background-color: #52b4ff;
+    -fx-text-fill: #00213a;
     -fx-font-size: 15px;
     -fx-font-weight: 600;
     -fx-min-height: 44px;
     -fx-padding: 10px 16px;
-    -fx-background-radius: 8px;
-    -fx-border-radius: 8px;
+    -fx-background-radius: 10px;
+    -fx-border-radius: 10px;
     -fx-border-width: 2px;
     -fx-border-color: transparent;
 }
-.unlock-dialog .unlock-submit:hover { -fx-background-color: #1b6bcc; }
-.unlock-dialog .unlock-submit:pressed { -fx-background-color: #1254a5; }
-.unlock-dialog .unlock-submit:focused { -fx-border-color: #b5dcff; }
+.unlock-dialog .unlock-submit:hover { -fx-background-color: #7cc6ff; }
+.unlock-dialog .unlock-submit:pressed { -fx-background-color: #3a9ee8; }
+.unlock-dialog .unlock-submit:focused { -fx-border-color: #d3eaff; }
 .unlock-dialog .unlock-submit:disabled {
-    -fx-background-color: #263b56;
-    -fx-text-fill: #b2bed0;
+    -fx-background-color: #24384f;
+    -fx-text-fill: #a9b4c5;
     -fx-opacity: 1;
 }
 .unlock-dialog .unlock-recovery-link,
@@ -1148,10 +1172,10 @@
 .unlock-dialog .unlock-recovery-link,
 .unlock-dialog .unlock-recovery-link:visited { -fx-text-fill: #79c3ff; }
 .unlock-dialog .unlock-help-link,
-.unlock-dialog .unlock-help-link:visited { -fx-text-fill: #b2bed0; }
+.unlock-dialog .unlock-help-link:visited { -fx-text-fill: #a9b4c5; }
 .unlock-dialog .unlock-recovery-link:hover,
 .unlock-dialog .unlock-help-link:hover {
-    -fx-background-color: #1b293f;
+    -fx-background-color: #283244;
     -fx-underline: true;
 }
 .unlock-dialog .unlock-recovery-link:focused,
@@ -1170,7 +1194,7 @@
     -fx-text-fill: #d7e0ed;
     -fx-font-size: 14px;
 }
-.unlock-help-content .field-help { -fx-text-fill: #b2bed0; }
+.unlock-help-content .field-help { -fx-text-fill: #a9b4c5; }
 
 /* --- Histórico de senhas no painel de detalhes --- */
 .history-card { -fx-padding: 8px 12px; }
@@ -1184,58 +1208,87 @@
 /* --- Favoritas e etiquetas --- */
 .app-icon-star-on { -fx-fill: #ffc94d; -fx-stroke: #ffc94d; -fx-stroke-width: 1.4; -fx-stroke-line-join: round; }
 .tag-chip {
-    -fx-background-color: #1a2740; -fx-background-radius: 10px;
-    -fx-border-color: #2a3c5c; -fx-border-radius: 10px; -fx-border-width: 1px;
+    -fx-background-color: #1d2c44; -fx-background-radius: 10px;
+    -fx-border-color: #2e3e58; -fx-border-radius: 10px; -fx-border-width: 1px;
     -fx-text-fill: #b9dfff; -fx-font-size: 11.5px; -fx-padding: 1px 8px; -fx-cursor: hand;
 }
-.tag-chip:hover { -fx-background-color: #22344f; }
-.tag-chip:focused { -fx-border-color: #3aa8ff; }
+.tag-chip:hover { -fx-background-color: #283a55; }
+.tag-chip:focused { -fx-border-color: #52b4ff; }
 .filter-combo { -fx-font-size: 12.5px; }
 
 /* --- Campos personalizados --- */
 .custom-field-row { -fx-padding: 0; }
 .custom-fields-card { }
-.custom-fields-title { -fx-text-fill: #e8ecf1; -fx-font-size: 13px; -fx-font-weight: bold; -fx-padding: 0 0 4px 0; }
+.custom-fields-title { -fx-text-fill: #e6eaf0; -fx-font-size: 13px; -fx-font-weight: bold; -fx-padding: 0 0 4px 0; }
 
 /* --- Códigos 2FA --- */
 .totp-code {
-    -fx-text-fill: #e8ecf1; -fx-font-size: 17px; -fx-font-weight: bold;
+    -fx-text-fill: #e6eaf0; -fx-font-size: 17px; -fx-font-weight: bold;
     -fx-font-family: "Consolas", "Courier New", monospace;
 }
-.totp-left { -fx-text-fill: #8a94a6; -fx-font-size: 12px; }
+.totp-left { -fx-text-fill: #98a3b5; -fx-font-size: 12px; }
 .totp-left-ending { -fx-text-fill: #ffb347; }
-.totp-bar > .bar { -fx-background-color: #3aa8ff; -fx-background-insets: 0; -fx-padding: 2px; }
-.totp-bar > .track { -fx-background-color: #24304a; -fx-background-insets: 0; }
+.totp-bar > .bar { -fx-background-color: #52b4ff; -fx-background-insets: 0; -fx-padding: 2px; }
+.totp-bar > .track { -fx-background-color: #323c4e; -fx-background-insets: 0; }
 .totp-preview { -fx-text-fill: #4ade80; -fx-font-size: 13px; }
 .totp-preview-error { -fx-text-fill: #ff8c42; }
 
 /* --- Notas seguras --- */
-.monogram-note { -fx-background-color: #4b5a78; -fx-alignment: center; }
-.app-icon-on-avatar { -fx-fill: transparent; -fx-stroke: #ffffff; -fx-stroke-width: 1.8; -fx-stroke-line-cap: round; -fx-stroke-line-join: round; }
+.monogram-note { -fx-background-color: rgba(152, 163, 181, 0.20); -fx-alignment: center; }
+.app-icon-on-avatar { -fx-fill: transparent; -fx-stroke: #c3cede; -fx-stroke-width: 1.8; -fx-stroke-line-cap: round; -fx-stroke-line-join: round; }
 .type-bar { -fx-padding: 4px 0 8px 0; }
 .type-toggle {
-    -fx-background-color: #131a2a; -fx-text-fill: #b2bed0;
-    -fx-border-color: #24304a; -fx-border-width: 1px; -fx-padding: 6px 14px; -fx-cursor: hand;
+    -fx-background-color: #1a2130; -fx-text-fill: #a9b4c5;
+    -fx-border-color: #323c4e; -fx-border-width: 1px; -fx-padding: 6px 14px; -fx-cursor: hand;
     -fx-background-radius: 0; -fx-border-radius: 0;
 }
-.type-toggle-left { -fx-background-radius: 6px 0 0 6px; -fx-border-radius: 6px 0 0 6px; }
-.type-toggle-right { -fx-background-radius: 0 6px 6px 0; -fx-border-radius: 0 6px 6px 0; }
-.type-toggle:selected { -fx-background-color: #1d4f80; -fx-text-fill: #ffffff; -fx-border-color: #3aa8ff; }
-.type-toggle:focused { -fx-border-color: #3aa8ff; }
+.type-toggle-left { -fx-background-radius: 10px 0 0 10px; -fx-border-radius: 10px 0 0 10px; }
+.type-toggle-right { -fx-background-radius: 0 10px 10px 0; -fx-border-radius: 0 10px 10px 0; }
+.type-toggle:selected { -fx-background-color: #1d3a5a; -fx-text-fill: #d3eaff; -fx-border-color: #52b4ff; }
+.type-toggle:focused { -fx-border-color: #52b4ff; }
 .note-card { }
 
 /* --- Ícones da navegação e do formulário (desenhados, ver AppIcons) --- */
-.app-icon-nav { -fx-fill: transparent; -fx-stroke: #b2bed0; -fx-stroke-width: 1.8; -fx-stroke-line-cap: round; -fx-stroke-line-join: round; }
-.nav-item:hover .app-icon-nav { -fx-stroke: #e8ecf1; }
-.nav-item:active .app-icon-nav { -fx-stroke: #ffffff; }
-.nav-lock .app-icon-nav { -fx-stroke: #d7dce3; }
+.app-icon-nav { -fx-fill: transparent; -fx-stroke: #a9b4c5; -fx-stroke-width: 1.8; -fx-stroke-line-cap: round; -fx-stroke-line-join: round; }
+.nav-item:hover .app-icon-nav { -fx-stroke: #e6eaf0; }
+.nav-item:active .app-icon-nav { -fx-stroke: #8fd0ff; }
+.nav-lock .app-icon-nav { -fx-stroke: #d5dbe4; }
 .app-icon-eye { -fx-fill: transparent; -fx-stroke: #8fd0ff; -fx-stroke-width: 1.8; -fx-stroke-line-cap: round; -fx-stroke-line-join: round; }
 .app-icon-warning { -fx-fill: transparent; -fx-stroke: #ff8c42; -fx-stroke-width: 2; -fx-stroke-line-cap: round; -fx-stroke-line-join: round; }
-.trash-when { -fx-text-fill: #8a94a6; -fx-font-size: 11.5px; }
+.trash-when { -fx-text-fill: #98a3b5; -fx-font-size: 11.5px; }
 
 /* --- Contraste mínimo 4,5:1 (WCAG AA) nos textos secundários --- */
-.empty-hint, .reset-link, .reset-link:visited { -fx-text-fill: #8a94a6; }
-.detail-dates, .detail-value-placeholder { -fx-text-fill: #8a94a6; }
+.empty-hint, .reset-link, .reset-link:visited { -fx-text-fill: #98a3b5; }
+.detail-dates, .detail-value-placeholder { -fx-text-fill: #98a3b5; }
 
 /* Código de 6 dígitos do pareamento com a extensão do navegador (BrowserPairings). */
-.pair-code { -fx-text-fill: #f4f7fb; -fx-font-size: 30px; -fx-font-weight: bold; -fx-font-family: "Consolas", "Courier New", monospace; }
+.pair-code { -fx-text-fill: #f1f4f8; -fx-font-size: 30px; -fx-font-weight: bold; -fx-font-family: "Consolas", "Courier New", monospace; }
+
+/* QR de "Enviar para o celular": sempre preto no branco, nos dois temas. */
+.phone-qr {
+    -fx-background-color: white;
+    -fx-background-radius: 14;
+    -fx-padding: 14;
+}
+
+/* --- Preencher em outros programas: janelinha de busca (AutoType) --- */
+.autotype-popup {
+    -fx-background-color: #161d2a;
+    -fx-background-radius: 16px;
+    -fx-border-color: #2c3646;
+    -fx-border-radius: 16px;
+    -fx-border-width: 1px;
+    -fx-padding: 16px;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.45), 24, 0, 0, 8);
+}
+.autotype-heading { -fx-text-fill: #98a3b5; -fx-font-size: 12px; -fx-font-weight: bold; }
+.autotype-popup .credential-list { -fx-pref-height: 300px; }
+
+/* Teclas editáveis da Ajuda */
+.shortcut-key { -fx-cursor: hand; -fx-font-weight: normal; -fx-padding: 3px 10px; }
+.shortcut-key:hover { -fx-border-color: #52b4ff; }
+.shortcut-key-recording { -fx-border-color: #52b4ff; -fx-text-fill: #52b4ff; -fx-font-style: italic; }
+
+.credential-list .list-cell:menu-target:filled {
+    -fx-background-color: #1b2c42;
+}
